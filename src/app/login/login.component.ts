@@ -34,6 +34,6 @@ export class LoginComponent {
       return;
     }
 
-    void this.router.navigateByUrl('/');
+    void this.router.navigateByUrl('/mesas');
   }
 }

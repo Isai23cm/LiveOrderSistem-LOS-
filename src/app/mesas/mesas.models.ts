@@ -20,18 +20,9 @@ export interface Mesa {
 export interface Reservacion {
   id: string;
   mesaId: string;
-  clienteId: string;
   cliente: string;
   telefono: string;
   personas: number;
   fechaHora: string;
   notas: string;
-}
-
-export interface PedidoResumen {
-  id: string;
-  folio: string;
-  articulos: string[];
-  total: number;
-  estado: string;
 }

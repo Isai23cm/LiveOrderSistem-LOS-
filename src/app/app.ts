@@ -2,65 +2,45 @@ import { Component } from '@angular/core';
 import { AsyncPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Title } from '@angular/platform-browser';
-import { Router, RouterOutlet } from '@angular/router';
-import { interval, map, startWith } from 'rxjs';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { filter, interval, map, startWith } from 'rxjs';
 import { AuthService } from './login/auth.service';
-import { PaymentsService } from './payment-history/payments.service';
+import {
+  MenuCatalogService,
+  MenuItem,
+  MenuItemDraft,
+} from './menu/menu-catalog.service';
+import { EstadoPedido, ItemPedido, Pedido } from './orders/orders.models';
+import { OrdersStore } from './orders/orders.store';
 
-type MenuCategory = 'Hamburguesas' | 'Pizzas' | 'Acompañamientos' | 'Bebidas' | 'Postres';
 type AppTheme = 'light' | 'dark';
 type PaymentMethodId = 'cash' | 'card' | 'nfc' | 'wallet';
 type KitchenStatus = 'pending' | 'preparing' | 'ready';
 type KitchenFilter = 'all' | 'delayed' | 'dine-in' | 'delivery';
 
-interface MenuItem {
-  id: number;
-  name: string;
-  price: number;
-  category: MenuCategory;
-  image: string;
-  available: boolean;
-}
-
-interface MenuItemDraft {
-  name: string;
-  price: number;
-  category: MenuCategory;
-  image: string;
-}
-
-interface OrderLine {
-  id: number;
-  name: string;
-  quantity: number;
-  price: number;
-}
-
-interface KitchenOrderItem {
-  quantity: number;
-  name: string;
-  additions?: string[];
-  exclusions?: string[];
-  note?: string;
-}
-
 interface KitchenOrder {
-  id: number;
+  id: string;
   number: number;
   status: KitchenStatus;
   service: 'En mesa' | 'A domicilio';
-  table?: string;
+  table: string;
   elapsedMinutes: number;
-  items: KitchenOrderItem[];
+  items: {
+    quantity: number;
+    name: string;
+    additions: string[];
+    exclusions: string[];
+    note: string;
+  }[];
 }
 
 @Component({
-  imports: [AsyncPipe, FormsModule, RouterOutlet],
+  imports: [AsyncPipe, FormsModule, RouterLink, RouterOutlet],
   selector: 'app-root',
   templateUrl: './app.html',
 })
 export class App {
-  protected activeScreen: 'menu' | 'checkout' | 'kds' = 'menu';
+  private selectedScreen: 'menu' | 'checkout' | 'kds' = 'menu';
   protected theme: AppTheme =
     localStorage.getItem('bistroos-theme') === 'dark' ? 'dark' : 'light';
   protected readonly clockDisplay$ = interval(1000).pipe(
@@ -91,8 +71,6 @@ export class App {
     { label: 'Mesas', icon: 'tables' },
     { label: 'Personal', icon: 'staff' },
     { label: 'Menú', icon: 'menu' },
-    { label: 'Clientes', icon: 'customers' },
-    { label: 'Analítica', icon: 'analytics' },
   ];
 
   protected readonly kitchenColumns: {
@@ -114,133 +92,38 @@ export class App {
     { id: 'delivery', label: 'A domicilio' },
   ];
 
-  protected readonly kitchenOrders: KitchenOrder[] = [
-    {
-      id: 204,
-      number: 204,
-      status: 'pending',
+  protected get kitchenOrders(): KitchenOrder[] {
+    return this.ordersStore.pedidosEnCocina().map((pedido) => ({
+      id: pedido.id,
+      number: pedido.numero,
+      status: this.kitchenStatus(pedido.estado),
       service: 'En mesa',
-      table: '4',
-      elapsedMinutes: 12,
-      items: [
-        {
-          quantity: 1,
-          name: 'Hamburguesa clásica',
-          additions: ['Queso cheddar'],
-          exclusions: ['Sin cebolla'],
-          note: 'Término medio rojo',
-        },
-        { quantity: 1, name: 'Papas trufadas' },
-      ],
-    },
-    {
-      id: 205,
-      number: 205,
-      status: 'pending',
-      service: 'A domicilio',
-      elapsedMinutes: 6,
-      items: [
-        {
-          quantity: 2,
-          name: 'Hamburguesa doble con queso',
-          additions: ['Pepinillos extra'],
-        },
-        { quantity: 1, name: 'Té helado artesanal' },
-      ],
-    },
-    {
-      id: 206,
-      number: 206,
-      status: 'pending',
-      service: 'En mesa',
-      table: '2',
-      elapsedMinutes: 3,
-      items: [{ quantity: 1, name: 'Pizza margarita', note: 'Bien cocida' }],
-    },
-    {
-      id: 207,
-      number: 207,
-      status: 'preparing',
-      service: 'En mesa',
-      table: '8',
-      elapsedMinutes: 9,
-      items: [
-        {
-          quantity: 1,
-          name: 'Hamburguesa BBQ con tocino',
-          additions: ['Salsa BBQ extra'],
-          exclusions: ['Sin pepinillos'],
-          note: 'Bien cocida',
-        },
-      ],
-    },
-    {
-      id: 208,
-      number: 208,
-      status: 'preparing',
-      service: 'A domicilio',
-      elapsedMinutes: 7,
-      items: [
-        { quantity: 1, name: 'Hamburguesa de champiñones y queso suizo', additions: ['Queso suizo'] },
-        { quantity: 1, name: 'Papas trufadas', exclusions: ['Sin parmesano'] },
-      ],
-    },
-    {
-      id: 209,
-      number: 209,
-      status: 'preparing',
-      service: 'En mesa',
-      table: '1',
-      elapsedMinutes: 5,
-      items: [{ quantity: 2, name: 'Hamburguesa clásica', note: 'Término medio' }],
-    },
-    {
-      id: 210,
-      number: 210,
-      status: 'preparing',
-      service: 'A domicilio',
-      elapsedMinutes: 14,
-      items: [
-        {
-          quantity: 1,
-          name: 'Hamburguesa doble con queso',
-          exclusions: ['Sin cebolla'],
-          note: 'Sin centro rosado',
-        },
-      ],
-    },
-    {
-      id: 211,
-      number: 211,
-      status: 'ready',
-      service: 'En mesa',
-      table: '5',
-      elapsedMinutes: 2,
-      items: [
-        { quantity: 1, name: 'Hamburguesa clásica', additions: ['Queso cheddar'] },
-        { quantity: 1, name: 'Pastel de chocolate' },
-      ],
-    },
-    {
-      id: 212,
-      number: 212,
-      status: 'ready',
-      service: 'A domicilio',
-      elapsedMinutes: 4,
-      items: [{ quantity: 2, name: 'Pizza margarita', note: 'Cortar antes de empacar' }],
-    },
-  ];
+      table: pedido.mesaNombre.replace(/^Mesa\s+/i, ''),
+      elapsedMinutes: pedido.minutosTranscurridos,
+      items: pedido.items.map((item) => ({
+        quantity: item.cantidad,
+        name: item.nombre,
+        additions: item.extras,
+        exclusions: item.sin,
+        note: item.nota,
+      })),
+    }));
+  }
 
   protected kitchenSearchQuery = '';
   protected kitchenFilter: KitchenFilter = 'all';
   protected showKitchenFilters = false;
+  protected get selectedCheckoutOrder(): Pedido | null {
+    return this.ordersStore.pedidoSeleccionadoParaCobro();
+  }
 
-  protected readonly checkoutItems: OrderLine[] = [
-    { id: 1, name: 'Hamburguesa clásica', quantity: 1, price: 14.5 },
-    { id: 2, name: 'Papas trufadas', quantity: 1, price: 16 },
-    { id: 3, name: 'Té helado artesanal', quantity: 1, price: 4.5 },
-    { id: 4, name: 'Pastel de chocolate', quantity: 1, price: 8 },
-  ];
+  protected get activeCheckoutOrders(): Pedido[] {
+    return this.ordersStore.pedidosActivos();
+  }
+
+  protected get checkoutItems(): ItemPedido[] {
+    return this.selectedCheckoutOrder?.items ?? [];
+  }
 
   protected readonly paymentMethods: {
     id: PaymentMethodId;
@@ -256,80 +139,9 @@ export class App {
 
   protected readonly tipOptions: Array<number | 'Custom'> = [10, 15, 18, 20, 'Custom'];
 
-  protected readonly items: MenuItem[] = [
-    {
-      id: 1,
-      name: 'Hamburguesa doble con queso',
-      price: 12.99,
-      category: 'Hamburguesas',
-      image:
-        'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 2,
-      name: 'Hamburguesa Smash clásica',
-      price: 10.5,
-      category: 'Hamburguesas',
-      image:
-        'https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 3,
-      name: 'Hamburguesa BBQ con tocino',
-      price: 13.75,
-      category: 'Hamburguesas',
-      image:
-        'https://images.unsplash.com/photo-1572802419224-296b0aeee0d9?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 4,
-      name: 'Hamburguesa de champiñones y queso suizo',
-      price: 12.25,
-      category: 'Hamburguesas',
-      image:
-        'https://images.unsplash.com/photo-1603064752734-4c48eff53d05?auto=format&fit=crop&w=900&q=85',
-      available: false,
-    },
-    {
-      id: 5,
-      name: 'Pizza margarita',
-      price: 14.0,
-      category: 'Pizzas',
-      image:
-        'https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 6,
-      name: 'Papas trufadas con parmesano',
-      price: 7.5,
-      category: 'Acompañamientos',
-      image:
-        'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 7,
-      name: 'Latte de vainilla helado',
-      price: 5.25,
-      category: 'Bebidas',
-      image:
-        'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 8,
-      name: 'Pastel de chocolate',
-      price: 8.0,
-      category: 'Postres',
-      image:
-        'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?auto=format&fit=crop&w=900&q=85',
-      available: false,
-    },
-  ];
+  protected get items(): MenuItem[] {
+    return this.menuCatalog.items();
+  }
 
   protected activeCategory = 'Hamburguesas';
   protected searchQuery = '';
@@ -343,11 +155,12 @@ export class App {
   protected keypadInputStarted = false;
   protected paymentAmountEdited = false;
   protected paymentComplete = false;
+  protected completedPaymentAmount = 0;
   protected receiptPrinted = false;
 
   protected get orderSubtotal(): number {
     return this.roundCurrency(
-      this.checkoutItems.reduce((total, item) => total + item.quantity * item.price, 0),
+      this.checkoutItems.reduce((total, item) => total + item.cantidad * item.precio, 0),
     );
   }
 
@@ -367,11 +180,29 @@ export class App {
   }
 
   protected get amountValue(): number {
-    return Number(this.paymentAmount) || 0;
+    return Number(this.paymentAmountEdited ? this.paymentAmount : this.totalDue.toFixed(2)) || 0;
   }
 
   protected get activeKitchenOrderCount(): number {
     return this.kitchenOrders.length;
+  }
+
+  protected get checkoutOrderLabel(): string {
+    const pedido = this.selectedCheckoutOrder;
+    if (pedido) {
+      return `${pedido.folio} · ${pedido.mesaNombre}`;
+    }
+
+    return this.activeCheckoutOrders.length ? 'Selecciona un pedido activo' : 'Sin pedidos activos';
+  }
+
+  protected get checkoutStatusLabel(): string {
+    const pedido = this.selectedCheckoutOrder;
+    if (!pedido) {
+      return 'Sin pedido activo';
+    }
+
+    return pedido.despachado ? 'Despachado' : this.pedidoEstadoVisible(pedido.estado);
   }
 
   protected get selectedPaymentMethodLabel(): string {
@@ -385,8 +216,30 @@ export class App {
     private readonly pageTitle: Title,
     private readonly router: Router,
     private readonly auth: AuthService,
-    private readonly payments: PaymentsService,
-  ) {}
+    private readonly ordersStore: OrdersStore,
+    private readonly menuCatalog: MenuCatalogService,
+  ) {
+    this.router.events
+      .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
+      .subscribe((event) => this.updatePageTitle(event.urlAfterRedirects));
+  }
+
+  protected get activeScreen(): 'menu' | 'checkout' | 'kds' {
+    if (this.router.url === '/cocina') {
+      return 'kds';
+    }
+    if (this.router.url === '/pedidos') {
+      return 'checkout';
+    }
+    if (this.router.url === '/menu') {
+      return 'menu';
+    }
+    return this.selectedScreen;
+  }
+
+  protected set activeScreen(screen: 'menu' | 'checkout' | 'kds') {
+    this.selectedScreen = screen;
+  }
 
   protected get isMesasRoute(): boolean {
     return this.router.url === '/mesas';
@@ -397,11 +250,27 @@ export class App {
   }
 
   protected get isPaymentHistoryRoute(): boolean {
-    return this.router.url === '/payment-history';
+    return this.router.url === '/historial-pagos' || this.router.url === '/payment-history';
   }
 
   protected get isLoginRoute(): boolean {
     return this.router.url === '/login';
+  }
+
+  protected get isWelcomeRoute(): boolean {
+    return this.router.url === '/';
+  }
+
+  protected get isMenuRoute(): boolean {
+    return this.router.url === '/menu';
+  }
+
+  protected get isCustomerMenu(): boolean {
+    return this.isMenuRoute && this.auth.currentRole === 'cliente';
+  }
+
+  protected get canManageMenu(): boolean {
+    return this.auth.isAuthenticated;
   }
 
   protected get currentUserName(): string {
@@ -426,7 +295,8 @@ export class App {
       const matchesQuery =
         !query ||
         item.name.toLowerCase().includes(query) ||
-        item.category.toLowerCase().includes(query);
+        item.category.toLowerCase().includes(query) ||
+        item.description.toLowerCase().includes(query);
 
       return matchesCategory && matchesQuery;
     });
@@ -463,23 +333,29 @@ export class App {
     return this.kitchenOrders.filter((order) => order.status === status).length;
   }
 
+  protected seleccionarPedidoParaCobrar(event: Event): void {
+    if (!(event.target instanceof HTMLSelectElement) || !event.target.value) {
+      return;
+    }
+
+    this.ordersStore.seleccionarParaCobrar(event.target.value);
+    this.paymentAmountEdited = false;
+    this.keypadInputStarted = false;
+    this.paymentComplete = false;
+    this.paymentAmount = this.totalDue.toFixed(2);
+  }
+
+  protected estadoPedidoVisible(estado: EstadoPedido): string {
+    return this.pedidoEstadoVisible(estado);
+  }
+
   protected setKitchenFilter(filter: KitchenFilter): void {
     this.kitchenFilter = filter;
     this.showKitchenFilters = false;
   }
 
   protected advanceKitchenOrder(order: KitchenOrder): void {
-    if (order.status === 'pending') {
-      order.status = 'preparing';
-    } else if (order.status === 'preparing') {
-      order.status = 'ready';
-    } else {
-      const index = this.kitchenOrders.findIndex(({ id }) => id === order.id);
-
-      if (index !== -1) {
-        this.kitchenOrders.splice(index, 1);
-      }
-    }
+    this.ordersStore.avanzarEstado(order.id);
   }
 
   protected setCategory(category: string): void {
@@ -487,39 +363,39 @@ export class App {
   }
 
   protected selectNavigation(label: string): void {
+    let destination: string;
     if (label === 'Historial de pagos') {
       this.pageTitle.setTitle('Historial de pagos | BistroOS');
-      void this.router.navigateByUrl('/payment-history');
+      destination = '/historial-pagos';
     } else if (label === 'Personal') {
       this.pageTitle.setTitle('Personal | BistroOS');
-      void this.router.navigateByUrl('/personal');
+      destination = '/personal';
     } else if (label === 'Mesas') {
       this.pageTitle.setTitle('Mapa de mesas | BistroOS');
-      void this.router.navigateByUrl('/mesas');
+      destination = '/mesas';
     } else if (label === 'Cocina') {
       this.activeScreen = 'kds';
       this.pageTitle.setTitle('Cocina | BistroOS');
+      destination = '/cocina';
     } else if (label === 'Pedidos') {
       this.activeScreen = 'checkout';
       this.pageTitle.setTitle('Cobro y liquidación | BistroOS');
+      destination = '/pedidos';
     } else if (label === 'Menú') {
       this.activeScreen = 'menu';
       this.pageTitle.setTitle('Gestión del menú | BistroOS');
+      destination = '/menu';
+    } else {
+      return;
     }
 
-    if (
-      label !== 'Mesas' &&
-      label !== 'Personal' &&
-      label !== 'Historial de pagos' &&
-      (this.isMesasRoute || this.isPersonalRoute || this.isPaymentHistoryRoute)
-    ) {
-      void this.router.navigateByUrl('/');
-    }
+    void this.router.navigateByUrl(destination);
   }
 
   protected logout(): void {
     this.auth.logout();
-    void this.router.navigateByUrl('/login');
+    this.activeScreen = 'menu';
+    void this.router.navigateByUrl('/');
   }
 
   protected toggleTheme(): void {
@@ -609,15 +485,19 @@ export class App {
   }
 
   protected processPayment(): void {
-    if (!Number.isFinite(this.amountValue) || this.amountValue <= 0) {
+    const pedido = this.selectedCheckoutOrder;
+    if (!pedido || !Number.isFinite(this.amountValue) || this.amountValue <= 0) {
       return;
     }
 
-    this.payments.register(
-      this.amountValue,
+    const amount = this.amountValue;
+    this.ordersStore.registrarPago(
+      pedido.id,
+      amount,
       this.selectedPaymentMethodLabel,
       this.currentUserName,
     );
+    this.completedPaymentAmount = amount;
     this.paymentComplete = true;
   }
 
@@ -629,19 +509,32 @@ export class App {
   }
 
   protected toggleAvailability(item: MenuItem): void {
-    item.available = !item.available;
+    if (!this.canManageMenu) {
+      return;
+    }
+
+    this.menuCatalog.toggleAvailability(item.id);
   }
 
   protected openNewItem(): void {
+    if (!this.canManageMenu) {
+      return;
+    }
+
     this.editingItemId = null;
     this.draft = this.createEmptyDraft();
     this.isModalOpen = true;
   }
 
   protected editItem(item: MenuItem): void {
+    if (!this.canManageMenu) {
+      return;
+    }
+
     this.editingItemId = item.id;
     this.draft = {
       name: item.name,
+      description: item.description,
       price: item.price,
       category: item.category,
       image: item.image,
@@ -654,44 +547,42 @@ export class App {
   }
 
   protected saveItem(): void {
-    const name = this.draft.name.trim();
-
-    if (!name || !Number.isFinite(this.draft.price) || this.draft.price <= 0) {
+    if (!this.canManageMenu) {
       return;
     }
 
-    if (this.editingItemId !== null) {
-      const item = this.items.find(({ id }) => id === this.editingItemId);
+    const name = this.draft.name.trim();
+    const description = this.draft.description.trim();
 
-      if (item) {
-        Object.assign(item, { ...this.draft, name });
-      }
-    } else {
-      this.items.unshift({
-        ...this.draft,
-        name,
-        id: Date.now(),
-        available: true,
-      });
+    if (
+      !name ||
+      !description ||
+      !Number.isFinite(this.draft.price) ||
+      this.draft.price <= 0
+    ) {
+      return;
     }
+
+    this.menuCatalog.save({ ...this.draft, name, description }, this.editingItemId);
 
     this.activeCategory = 'Todos';
     this.closeModal();
   }
 
   protected deleteItem(item: MenuItem): void {
-    if (window.confirm(`¿Eliminar "${item.name}" del menú?`)) {
-      const index = this.items.findIndex(({ id }) => id === item.id);
+    if (!this.canManageMenu) {
+      return;
+    }
 
-      if (index !== -1) {
-        this.items.splice(index, 1);
-      }
+    if (window.confirm(`¿Eliminar "${item.name}" del menú?`)) {
+      this.menuCatalog.delete(item.id);
     }
   }
 
   private createEmptyDraft(): MenuItemDraft {
     return {
       name: '',
+      description: '',
       price: 0,
       category: 'Hamburguesas',
       image:
@@ -699,7 +590,43 @@ export class App {
     };
   }
 
+  private updatePageTitle(url: string): void {
+    const titles: Record<string, string> = {
+      '/': 'Bienvenido | BistroOS',
+      '/menu': this.auth.isAuthenticated ? 'Gestión del menú | BistroOS' : 'Menú | BistroOS',
+      '/login': 'Iniciar sesión | BistroOS',
+      '/cocina': 'Cocina | BistroOS',
+      '/pedidos': 'Cobro y liquidación | BistroOS',
+      '/mesas': 'Mapa de mesas | BistroOS',
+      '/personal': 'Personal | BistroOS',
+      '/historial-pagos': 'Historial de pagos | BistroOS',
+    };
+    const title = titles[url];
+    if (title) {
+      this.pageTitle.setTitle(title);
+    }
+  }
+
   private roundCurrency(amount: number): number {
     return Math.round((amount + Number.EPSILON) * 100) / 100;
+  }
+
+  private kitchenStatus(estado: EstadoPedido): KitchenStatus {
+    const estados: Record<Exclude<EstadoPedido, 'pagado'>, KitchenStatus> = {
+      pendiente: 'pending',
+      en_preparacion: 'preparing',
+      listo: 'ready',
+    };
+    return estado === 'pagado' ? 'ready' : estados[estado];
+  }
+
+  private pedidoEstadoVisible(estado: EstadoPedido): string {
+    const nombres: Record<EstadoPedido, string> = {
+      pendiente: 'Pendiente',
+      en_preparacion: 'En preparación',
+      listo: 'Listo',
+      pagado: 'Pagado',
+    };
+    return nombres[estado];
   }
 }

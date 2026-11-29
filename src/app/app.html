@@ -2,9 +2,12 @@
   class="app-shell"
   [class.kds-active]="activeScreen === 'kds'"
   [class.login-active]="isLoginRoute"
+  [class.welcome-active]="isWelcomeRoute"
+  [class.customer-active]="isCustomerMenu"
   [attr.data-theme]="theme"
 >
-  <aside class="sidebar">
+  @if (!isCustomerMenu && !isWelcomeRoute) {
+    <aside class="sidebar">
     <a class="brand" href="#" aria-label="Inicio de BistroOS">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none">
@@ -59,20 +62,11 @@
                 <circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none" />
                 <circle cx="10" cy="18" r="1.5" fill="currentColor" stroke="none" />
               }
-              @case ('customers') {
-                <path d="M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20M9.5 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM16 4.2a3.5 3.5 0 0 1 0 6.7M17 14.5h1a4 4 0 0 1 4 4V20" />
-              }
-              @case ('analytics') {
-                <path d="M4 19.5h16M6.5 16V10m5 6V4.5m5 11.5v-8" />
-                <circle cx="6.5" cy="8" r="1.5" />
-                <circle cx="11.5" cy="3" r="1.5" />
-                <circle cx="16.5" cy="6" r="1.5" />
-              }
             }
           </svg>
           <span>{{ item.label }}</span>
           @if (item.label === 'Pedidos') {
-            <span class="nav-count">8</span>
+            <span class="nav-count">{{ activeKitchenOrderCount }}</span>
           }
         </button>
       }
@@ -103,9 +97,35 @@
         </svg>
       </button>
     </div>
-  </aside>
+    </aside>
+  }
 
   <main class="main-content">
+    @if (isCustomerMenu) {
+      <header class="customer-header">
+        <a class="customer-brand" routerLink="/menu" aria-label="BistroOS, menú">
+          <span class="customer-brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M7 3v7M4.5 3v4.5A2.5 2.5 0 0 0 7 10a2.5 2.5 0 0 0 2.5-2.5V3M7 10v11M16 3v18m0-18c2.2 2.1 3.2 4.7 3.2 7.2H16" />
+            </svg>
+          </span>
+          <strong>bistro<span>OS</span></strong>
+        </a>
+        <span class="customer-header-label">MENÚ DEL RESTAURANTE</span>
+        <label class="search-field customer-search">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
+          <input
+            type="search"
+            placeholder="Buscar platillos..."
+            aria-label="Buscar platillos y categorías"
+            [(ngModel)]="searchQuery"
+          />
+        </label>
+        <a class="staff-access" routerLink="/login">Acceso personal</a>
+      </header>
+    }
+
+    @if (!isCustomerMenu && !isWelcomeRoute) {
     <header class="topbar" [class.kds-topbar]="activeScreen === 'kds'">
       @if (activeScreen === 'kds') {
         <div class="kds-topbar-title">
@@ -212,11 +232,12 @@
         </div>
       }
     </header>
+    }
 
-    <section class="page-content" [hidden]="!isMesasRoute && !isPersonalRoute && !isPaymentHistoryRoute && !isLoginRoute">
+    <section class="page-content" [hidden]="!isMesasRoute && !isPersonalRoute && !isPaymentHistoryRoute && !isLoginRoute && !isWelcomeRoute">
       <router-outlet />
     </section>
-    <section class="page-content" [hidden]="isMesasRoute || isPersonalRoute || isPaymentHistoryRoute || isLoginRoute">
+    <section class="page-content" [hidden]="isMesasRoute || isPersonalRoute || isPaymentHistoryRoute || isLoginRoute || isWelcomeRoute">
       @if (activeScreen === 'checkout') {
         <div class="checkout-page">
           <div class="checkout-heading">
@@ -232,7 +253,18 @@
                   <path d="M9 9h6m-6 4h6" />
                 </svg>
               </span>
-              <span><small>NÚMERO DE PEDIDO</small><strong>#1048 <span>·</span> Mesa 06</strong></span>
+              <span class="order-reference-copy"><small>NÚMERO DE PEDIDO</small><strong>{{ checkoutOrderLabel }}</strong></span>
+              <select
+                class="checkout-order-select"
+                aria-label="Seleccionar pedido activo por mesa"
+                [value]="selectedCheckoutOrder?.id ?? ''"
+                (change)="seleccionarPedidoParaCobrar($event)"
+              >
+                <option value="" disabled>Selecciona un pedido activo</option>
+                @for (pedido of activeCheckoutOrders; track pedido.id) {
+                  <option [value]="pedido.id">{{ pedido.folio }} · {{ pedido.mesaNombre }}</option>
+                }
+              </select>
             </div>
           </div>
 
@@ -246,17 +278,28 @@
                       <path d="M8 8h8m-8 4h8m-8 4h4" />
                     </svg>
                   </span>
-                  <div><h2 id="order-summary-title">Resumen del pedido</h2><p>4 artículos · En mesa</p></div>
+                  <div>
+                    <h2 id="order-summary-title">Resumen del pedido</h2>
+                    <p>{{ checkoutItems.length }} artículos · {{ selectedCheckoutOrder?.mesaNombre ?? 'Sin mesa' }}</p>
+                  </div>
                 </div>
-                <span class="order-status"><span></span> Listo para cobrar</span>
+                <span class="order-status"><span></span> {{ checkoutStatusLabel }}</span>
               </div>
 
               <div class="order-items">
                 @for (item of checkoutItems; track item.id) {
                   <div class="order-line">
-                    <span class="quantity-badge">{{ item.quantity }}<span>×</span></span>
-                    <div class="order-line-name"><strong>{{ item.name }}</strong><span>Preparado al momento</span></div>
-                    <strong class="order-line-price">{{ formatCurrency(item.price * item.quantity) }}</strong>
+                    <span class="quantity-badge">{{ item.cantidad }}<span>×</span></span>
+                    <div class="order-line-name">
+                      <strong>{{ item.nombre }}</strong>
+                      <span>
+                        @if (item.extras.length) { Extras: {{ item.extras.join(', ') }} }
+                        @if (item.sin.length) { · Sin: {{ item.sin.join(', ') }} }
+                        @if (item.nota) { · {{ item.nota }} }
+                        @if (!item.extras.length && !item.sin.length && !item.nota) { Preparado al momento }
+                      </span>
+                    </div>
+                    <strong class="order-line-price">{{ formatCurrency(item.precio * item.cantidad) }}</strong>
                   </div>
                 }
               </div>
@@ -406,14 +449,14 @@
               @if (paymentComplete) {
                 <div class="payment-success" role="status">
                   <span>✓</span>
-                  <div><strong>Pago registrado (simulación)</strong><small>{{ formatCurrency(amountValue) }} con {{ selectedPaymentMethodLabel }}</small></div>
+                  <div><strong>Pago registrado (simulación)</strong><small>{{ formatCurrency(completedPaymentAmount) }} con {{ selectedPaymentMethodLabel }}</small></div>
                 </div>
               }
 
               <button
                 class="pay-button"
                 type="button"
-                [disabled]="amountValue <= 0 || paymentComplete"
+                [disabled]="!selectedCheckoutOrder || amountValue <= 0 || paymentComplete"
                 (click)="processPayment()"
               >
                 <span>{{ paymentComplete ? 'Pago registrado' : 'Registrar pago ' + formatCurrency(amountValue) }}</span>
@@ -496,7 +539,7 @@
                               <div class="ticket-modifier modifier-addition">+ {{ addition }}</div>
                             }
                             @for (exclusion of item.exclusions ?? []; track exclusion) {
-                              <div class="ticket-modifier modifier-exclusion">− {{ exclusion }}</div>
+                              <div class="ticket-modifier modifier-exclusion">− Sin {{ exclusion }}</div>
                             }
                             @if (item.note) {
                               <div class="cooking-note"><span>NOTA</span>{{ item.note }}</div>
@@ -535,29 +578,33 @@
       } @else {
       <div class="page-heading">
         <div>
-          <div class="eyebrow"><span class="eyebrow-dot"></span> CATÁLOGO DEL MENÚ</div>
-          <h1>Gestión del menú</h1>
-          <p>Administra platillos, precios y disponibilidad desde un solo lugar.</p>
+          <div class="eyebrow"><span class="eyebrow-dot"></span> {{ isCustomerMenu ? 'BISTROOS · MENÚ' : 'CATÁLOGO DEL MENÚ' }}</div>
+          <h1>{{ isCustomerMenu ? 'Nuestro menú' : 'Gestión del menú' }}</h1>
+          <p>{{ isCustomerMenu ? 'Explora nuestros platillos y consulta su disponibilidad.' : 'Administra platillos, precios y disponibilidad desde un solo lugar.' }}</p>
         </div>
-        <label class="search-field">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
-          <input
-            type="search"
-            placeholder="Buscar platillos y categorías..."
-            aria-label="Buscar platillos y categorías"
-            [(ngModel)]="searchQuery"
-          />
-          <kbd>Ctrl K</kbd>
-        </label>
-        <button
-          class="primary-button"
-          type="button"
-          aria-label="Agregar platillo"
-          (click)="openNewItem()"
-        >
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          <span>Agregar platillo</span>
-        </button>
+        @if (!isCustomerMenu) {
+          <label class="search-field">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
+            <input
+              type="search"
+              placeholder="Buscar platillos y categorías..."
+              aria-label="Buscar platillos y categorías"
+              [(ngModel)]="searchQuery"
+            />
+            <kbd>Ctrl K</kbd>
+          </label>
+        }
+        @if (canManageMenu) {
+          <button
+            class="primary-button"
+            type="button"
+            aria-label="Agregar platillo"
+            (click)="openNewItem()"
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            <span>Agregar platillo</span>
+          </button>
+        }
       </div>
 
       <section class="overview-row" aria-label="Resumen del menú">
@@ -621,59 +668,66 @@
                 <div class="product-image-wrap">
                   <img [src]="item.image" [alt]="item.name" class="product-image" />
                   <span class="image-category">{{ item.category }}</span>
-                  <button
-                    class="image-more icon-button"
-                    type="button"
-                    [attr.aria-label]="'Editar ' + item.name"
-                    (click)="editItem(item)"
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <circle cx="5" cy="12" r="1" />
-                      <circle cx="12" cy="12" r="1" />
-                      <circle cx="19" cy="12" r="1" />
-                    </svg>
-                  </button>
+                  @if (canManageMenu) {
+                    <button
+                      class="image-more icon-button"
+                      type="button"
+                      [attr.aria-label]="'Editar ' + item.name"
+                      (click)="editItem(item)"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <circle cx="5" cy="12" r="1" />
+                        <circle cx="12" cy="12" r="1" />
+                        <circle cx="19" cy="12" r="1" />
+                      </svg>
+                    </button>
+                  }
                 </div>
                 <div class="product-details">
                   <div class="product-title-row">
                     <h3>{{ item.name }}</h3>
                     <span class="product-price">${{ item.price.toFixed(2) }}</span>
                   </div>
-                  <div class="modifier-tag">
-                    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h6" /><circle cx="11.5" cy="11.5" r="1.5" /></svg>
-                    Modificadores configurados
-                  </div>
+                  <p class="product-description">{{ item.description }}</p>
                   <div class="product-footer">
-                    <button
-                      class="availability-button"
-                      [class.unavailable]="!item.available"
-                      role="switch"
-                      [attr.aria-checked]="item.available"
-                      [attr.aria-label]="'Disponibilidad de ' + item.name"
-                      type="button"
-                      (click)="toggleAvailability(item)"
-                    >
-                      <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                      <span>{{ item.available ? 'Disponible' : 'No disponible' }}</span>
-                    </button>
-                    <div class="card-actions">
+                    @if (canManageMenu) {
                       <button
-                        class="card-action"
+                        class="availability-button"
+                        [class.unavailable]="!item.available"
+                        role="switch"
+                        [attr.aria-checked]="item.available"
+                        [attr.aria-label]="'Disponibilidad de ' + item.name"
                         type="button"
-                        [attr.aria-label]="'Editar ' + item.name"
-                        (click)="editItem(item)"
+                        (click)="toggleAvailability(item)"
                       >
-                        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m12.2 4.2 3.6 3.6M3.5 16.5l3.8-.8L16 7a2.1 2.1 0 0 0-3-3l-8.7 8.7-.8 3.8Z" /></svg>
+                        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                        <span>{{ item.available ? 'Disponible' : 'No disponible' }}</span>
                       </button>
-                      <button
-                        class="card-action delete-action"
-                        type="button"
-                        [attr.aria-label]="'Eliminar ' + item.name"
-                        (click)="deleteItem(item)"
-                      >
-                        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 6h11M8 6V4h4v2m2.5 0-.7 10h-7L6 6m2.5 3v4m3-4v4" /></svg>
-                      </button>
-                    </div>
+                    } @else {
+                      <span class="availability-status" [class.unavailable]="!item.available">
+                        <span></span>{{ item.available ? 'Disponible' : 'Agotado' }}
+                      </span>
+                    }
+                    @if (canManageMenu) {
+                      <div class="card-actions">
+                        <button
+                          class="card-action"
+                          type="button"
+                          [attr.aria-label]="'Editar ' + item.name"
+                          (click)="editItem(item)"
+                        >
+                          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m12.2 4.2 3.6 3.6M3.5 16.5l3.8-.8L16 7a2.1 2.1 0 0 0-3-3l-8.7 8.7-.8 3.8Z" /></svg>
+                        </button>
+                        <button
+                          class="card-action delete-action"
+                          type="button"
+                          [attr.aria-label]="'Eliminar ' + item.name"
+                          (click)="deleteItem(item)"
+                        >
+                          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 6h11M8 6V4h4v2m2.5 0-.7 10h-7L6 6m2.5 3v4m3-4v4" /></svg>
+                        </button>
+                      </div>
+                    }
                   </div>
                 </div>
               </article>
@@ -685,14 +739,16 @@
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
             </span>
             <h3>No se encontraron platillos</h3>
-            <p>Prueba otra búsqueda o agrega un platillo al menú.</p>
-            <button class="secondary-button" type="button" (click)="openNewItem()">Agregar platillo</button>
+            <p>{{ isCustomerMenu ? 'Prueba con otra búsqueda o categoría.' : 'Prueba otra búsqueda o agrega un platillo al menú.' }}</p>
+            @if (canManageMenu) {
+              <button class="secondary-button" type="button" (click)="openNewItem()">Agregar platillo</button>
+            }
           </div>
         }
 
         <footer class="catalog-footer">
           <span>Mostrando <strong>{{ filteredItems.length }}</strong> de <strong>{{ items.length }}</strong> platillos</span>
-          <span class="catalog-footer-note"><span class="footer-check">✓</span> Los cambios se guardan automáticamente</span>
+          <span class="catalog-footer-note"><span class="footer-check">✓</span> {{ isCustomerMenu ? 'Disponibilidad consultada en tiempo real' : 'Los cambios se guardan automáticamente' }}</span>
         </footer>
       </section>
 
@@ -705,7 +761,7 @@
   </main>
 </div>
 
-@if (isModalOpen) {
+@if (isModalOpen && canManageMenu) {
   <div class="modal-backdrop" (click)="closeModal()">
     <section
       class="item-modal"
@@ -728,6 +784,16 @@
         <label class="form-field">
           <span>Nombre del platillo</span>
           <input name="name" type="text" placeholder="p. ej., Hamburguesa doble con queso" required [(ngModel)]="draft.name" />
+        </label>
+        <label class="form-field">
+          <span>Descripción</span>
+          <textarea
+            name="description"
+            rows="3"
+            placeholder="Describe los ingredientes o características del platillo"
+            required
+            [(ngModel)]="draft.description"
+          ></textarea>
         </label>
         <div class="form-row">
           <label class="form-field">

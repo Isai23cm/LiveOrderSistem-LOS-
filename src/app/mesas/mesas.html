@@ -36,17 +36,37 @@
       </div>
 
       <div class="map-toolbar">
-        <div class="zone-filters" role="group" aria-label="Filtrar mesas por zona">
-          @for (opcion of opcionesZona; track opcion.id) {
-            <button
-              type="button"
-              [class.selected]="filtroZona() === opcion.id"
-              [attr.aria-pressed]="filtroZona() === opcion.id"
-              (click)="seleccionarZona(opcion.id)"
-            >
-              {{ opcion.etiqueta }}
-            </button>
-          }
+        <div class="map-filter-row">
+          <div class="zone-filters" role="group" aria-label="Filtrar mesas por zona">
+            @for (opcion of opcionesZona; track opcion.id) {
+              <button
+                type="button"
+                [class.selected]="filtroZona() === opcion.id"
+                [attr.aria-pressed]="filtroZona() === opcion.id"
+                (click)="seleccionarZona(opcion.id)"
+              >
+                {{ opcion.etiqueta }}
+              </button>
+            }
+          </div>
+          <label class="reservation-search">
+            <span class="sr-only">Buscar reservación por nombre o teléfono</span>
+            <input
+              aria-label="Buscar reservación por nombre o teléfono"
+              placeholder="Buscar reservación por nombre o teléfono..."
+              [value]="busquedaReservacion()"
+              (input)="actualizarBusquedaReservacion($event)"
+            />
+            @if (busquedaReservacion()) {
+              <button
+                type="button"
+                aria-label="Limpiar búsqueda de reservación"
+                (click)="limpiarBusquedaReservacion()"
+              >
+                ×
+              </button>
+            }
+          </label>
         </div>
         <div class="legend" aria-label="Estados de mesa">
           <span><i class="available-key"></i>Disponible</span>
@@ -79,6 +99,8 @@
                 'table-' +
                 mesa.estado
               "
+              [class.search-match]="busquedaReservacion().trim() && mesaCoincideBusqueda(mesa)"
+              [class.search-dimmed]="busquedaReservacion().trim() && !mesaCoincideBusqueda(mesa)"
               [style.left.%]="mesa.x"
               [style.top.%]="mesa.y"
               [attr.aria-label]="'Mesa ' + mesa.numero + ', ' + textoEstado(mesa.estado)"
@@ -124,6 +146,27 @@
           }
         </div>
 
+        @if (mesa.estado === 'reservada' && reservacionSeleccionada(); as reservacion) {
+          <section class="reservation-current" aria-label="Reservación actual">
+            <div class="reservation-current-heading">
+              <span>RESERVACIÓN ACTUAL</span>
+              <span class="status-pill status-reservada">Reservada</span>
+            </div>
+            <dl>
+              <div><dt>Nombre</dt><dd>{{ reservacion.cliente }}</dd></div>
+              <div><dt>Teléfono</dt><dd>{{ reservacion.telefono }}</dd></div>
+              <div><dt>Personas</dt><dd>{{ reservacion.personas }}</dd></div>
+              <div>
+                <dt>Hora</dt>
+                <dd>{{ horaVisible(reservacion.fechaHora.split('T')[1]) }}</dd>
+              </div>
+              <div class="reservation-notes">
+                <dt>Notas</dt><dd>{{ reservacion.notas || 'Sin notas' }}</dd>
+              </div>
+            </dl>
+          </section>
+        }
+
         <form
           class="detail-section reservation-form"
           [formGroup]="reservacionForm"
@@ -134,48 +177,13 @@
             <h3>Reservación</h3>
           </div>
           <div class="field client-field">
-            <label for="cliente-reservacion">Cliente</label>
-            <input formControlName="clienteId" type="hidden" />
+            <label for="cliente-reservacion">Nombre</label>
             <input
               id="cliente-reservacion"
               formControlName="cliente"
-              placeholder="Buscar por nombre o teléfono"
-              autocomplete="off"
-              role="combobox"
-              aria-autocomplete="list"
-              [attr.aria-expanded]="mostrarListaClientes()"
-              (focus)="mostrarListaClientes.set(true)"
-              (input)="actualizarConsultaCliente($event)"
+              placeholder="Nombre de la reservación"
+              autocomplete="name"
             />
-            @if (mostrarListaClientes()) {
-              <div class="client-suggestions" role="listbox" aria-label="Clientes encontrados">
-                @if (clientesCoincidentes().length) {
-                  @for (cliente of clientesCoincidentes(); track cliente.id) {
-                    <button
-                      class="client-option"
-                      type="button"
-                      role="option"
-                      (click)="seleccionarCliente(cliente)"
-                    >
-                      <span class="client-option-avatar">{{ iniciales(cliente.nombre) }}</span>
-                      <span
-                        ><strong>{{ cliente.nombre }}</strong
-                        ><small>{{ cliente.telefono }}</small></span
-                      >
-                    </button>
-                  }
-                } @else if (consultaCliente().trim()) {
-                  <div class="client-empty">
-                    <span>No hay coincidencias.</span>
-                    <button class="text-button" type="button" (click)="crearClienteNuevo()">
-                      + Crear cliente nuevo
-                    </button>
-                  </div>
-                } @else {
-                  <span class="client-empty">Busca por nombre o teléfono.</span>
-                }
-              </div>
-            }
           </div>
           <div class="field-row">
             <label class="field">
@@ -184,7 +192,6 @@
                 formControlName="telefono"
                 type="tel"
                 placeholder="55 0000 0000"
-                (input)="editarTelefonoCliente()"
               />
             </label>
             <label class="field">
@@ -204,18 +211,16 @@
               placeholder="Preferencias o solicitudes especiales"
             ></textarea>
           </label>
-          @if (
-            reservacionForm.controls.cliente.touched && reservacionForm.controls.clienteId.invalid
-          ) {
+          @if (reservacionForm.controls.cliente.touched && reservacionForm.controls.cliente.invalid) {
             <small class="validation-message"
-              >Selecciona un cliente de la lista o crea uno nuevo.</small
+              >El nombre es necesario para crear una reservación.</small
             >
           }
           @if (
             reservacionForm.controls.telefono.touched && reservacionForm.controls.telefono.invalid
           ) {
             <small class="validation-message"
-              >El teléfono es necesario para crear un cliente.</small
+              >El teléfono es necesario para crear una reservación.</small
             >
           }
           <button class="secondary-button save-reservation" type="submit">
@@ -269,28 +274,28 @@
           @if (pedidoSeleccionado(); as pedido) {
             <div class="order-card">
               <div class="order-top">
-                <strong>{{ pedido.folio }}</strong
-                ><span>{{ pedido.estado }}</span>
+                <strong>{{ pedido.folio }}</strong>
+                <span>{{ pedido.despachado ? 'Despachado' : estadoPedidoVisible(pedido.estado) }}</span>
               </div>
-              <p>{{ pedido.articulos.join(' · ') }}</p>
+              <p>{{ resumenPedido(pedido) }}</p>
               <div class="order-total">
                 <span>Total</span
-                ><strong>{{
-                  pedido.total | currency: 'MXN' : 'symbol-narrow' : '1.2-2' : 'es-MX'
-                }}</strong>
+                ><strong>{{ formatoMoneda(totalPedido(pedido)) }}</strong>
               </div>
-            </div>
-          } @else if (mesa.pedidoId) {
-            <div class="order-card">
-              <strong>{{ pedidoPara(mesa)?.folio }}</strong>
-              <p>Pedido vinculado a esta mesa.</p>
-              <button class="text-button" type="button" (click)="abrirPedido()">Ver pedido</button>
+              <div class="order-actions">
+                <button class="secondary-button" type="button" (click)="abrirPedido()">
+                  + Agregar platillos
+                </button>
+                <button class="primary-button" type="button" (click)="irACobrar()">
+                  Ir a cobrar
+                </button>
+              </div>
             </div>
           } @else {
             <div class="no-order">
               <span>No hay un pedido vinculado.</span>
-              <button class="text-button" type="button" (click)="abrirPedido()">
-                Vincular pedido
+              <button class="primary-button" type="button" (click)="abrirPedido()">
+                + Tomar pedido
               </button>
             </div>
           }
@@ -300,10 +305,23 @@
           <p class="success-message" role="status">{{ mensajeGuardado() }}</p>
         }
         <div class="table-actions">
-          <button class="secondary-button" type="button" (click)="cambiarEstado()">
-            Cambiar estado a {{ estadoSiguiente(mesa.estado) }}
+          @if (mesa.estado === 'reservada') {
+            <button class="primary-button checkin-button" type="button" (click)="confirmarLlegada()">
+              Confirmar llegada (Ocupar mesa)
+            </button>
+          } @else {
+            <button class="secondary-button" type="button" (click)="cambiarEstado()">
+              Cambiar estado a {{ estadoSiguiente(mesa.estado) }}
+            </button>
+          }
+          <button
+            class="release-button"
+            type="button"
+            [disabled]="pedidoSeleccionado() !== null"
+            (click)="liberarMesa()"
+          >
+            Liberar mesa
           </button>
-          <button class="release-button" type="button" (click)="liberarMesa()">Liberar mesa</button>
         </div>
       } @else {
         <div class="detail-empty">
@@ -316,5 +334,66 @@
         </div>
       }
     </aside>
+
+    @if (pedidoModalAbierto()) {
+      <div class="order-modal-backdrop" (click)="cerrarPedidoModal()">
+        <section
+          class="order-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="order-modal-title"
+          (click)="$event.stopPropagation()"
+        >
+          <header class="order-modal-heading">
+            <div>
+              <span class="detail-kicker">PEDIDO DE MESA</span>
+              <h2 id="order-modal-title">
+                {{ pedidoSeleccionado() ? 'Agregar platillos' : 'Tomar pedido' }}
+              </h2>
+              <p>{{ mesaSeleccionada()?.numero ? 'Mesa ' + mesaSeleccionada()?.numero : '' }}</p>
+            </div>
+            <button type="button" class="modal-close" aria-label="Cerrar" (click)="cerrarPedidoModal()">×</button>
+          </header>
+          <div class="order-menu-list">
+            @for (item of catalogItems(); track item.id) {
+              <article class="order-menu-item" [class.item-unavailable]="!item.available">
+                <div class="order-menu-item-heading">
+                  <div>
+                    <strong>{{ item.name }}</strong>
+                    <span>{{ item.category }} · {{ formatoMoneda(item.price) }}</span>
+                  </div>
+                  @if (!item.available) {
+                    <small>Agotado</small>
+                  } @else {
+                    <label class="quantity-control">
+                      <span>Cantidad</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        [value]="datosBorrador(item).cantidad"
+                        (input)="actualizarBorrador(item.id, 'cantidad', $event)"
+                        [attr.aria-label]="'Cantidad de ' + item.name"
+                      />
+                    </label>
+                  }
+                </div>
+                @if (item.available && datosBorrador(item).cantidad > 0) {
+                  <div class="order-item-modifiers">
+                    <label><span>Extras (separados por coma)</span><input [value]="datosBorrador(item).extras" (input)="actualizarBorrador(item.id, 'extras', $event)" /></label>
+                    <label><span>Sin (separados por coma)</span><input [value]="datosBorrador(item).sin" (input)="actualizarBorrador(item.id, 'sin', $event)" /></label>
+                    <label class="item-note-field"><span>Nota</span><textarea rows="2" [value]="datosBorrador(item).nota" (input)="actualizarBorrador(item.id, 'nota', $event)"></textarea></label>
+                  </div>
+                }
+              </article>
+            }
+          </div>
+          <footer class="order-modal-actions">
+            <button class="secondary-button" type="button" (click)="cerrarPedidoModal()">Cancelar</button>
+            <button class="primary-button" type="button" (click)="enviarACocina()">Enviar a cocina</button>
+          </footer>
+        </section>
+      </div>
+    }
   </div>
 </div>

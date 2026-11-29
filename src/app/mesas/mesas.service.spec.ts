@@ -1,13 +1,12 @@
 import '@angular/compiler';
 import { Injector } from '@angular/core';
-import { ClientesService } from '../clientes/clientes.service';
 import { PersonalService } from '../personal/personal.service';
 import { MesasService } from './mesas.service';
 
 describe('MesasService', () => {
   it('updates mesa and reservation signals using client and active staff ids', () => {
     const injector = Injector.create({
-      providers: [ClientesService, PersonalService, MesasService],
+      providers: [PersonalService, MesasService],
     });
     const mesasService = injector.get(MesasService);
     const personalService = injector.get(PersonalService);
@@ -18,14 +17,13 @@ describe('MesasService', () => {
     mesasService.guardarReservacion({
       id: '',
       mesaId: 'mesa-16',
-      clienteId: 'cliente-mariana',
-      cliente: '',
-      telefono: '',
+      cliente: 'Mariana López',
+      telefono: '55 1234 5678',
       personas: 2,
       fechaHora: '2026-11-17T19:00',
       notas: '',
     });
-    expect(mesasService.obtenerReservacion('mesa-16')()?.clienteId).toBe('cliente-mariana');
+    expect(mesasService.obtenerReservacion('mesa-16')()?.cliente).toBe('Mariana López');
     expect(mesasService.mesas().find((mesa) => mesa.id === 'mesa-16')?.estado).toBe('reservada');
 
     mesasService.asignarMesero('mesa-16', 'mesero-ana');
@@ -33,6 +31,20 @@ describe('MesasService', () => {
 
     personalService.desactivar('mesero-ana');
     expect(() => mesasService.asignarMesero('mesa-16', 'mesero-ana')).toThrow();
+    injector.destroy();
+  });
+
+  it('confirms a reservation arrival and starts the occupancy timer at zero', () => {
+    const injector = Injector.create({ providers: [PersonalService, MesasService] });
+    const mesasService = injector.get(MesasService);
+
+    mesasService.confirmarLlegada('mesa-15');
+
+    expect(mesasService.mesas().find((mesa) => mesa.id === 'mesa-15')).toMatchObject({
+      estado: 'ocupada',
+      minutosOcupada: 0,
+    });
+    expect(mesasService.obtenerReservacion('mesa-15')()).toBeUndefined();
     injector.destroy();
   });
 });

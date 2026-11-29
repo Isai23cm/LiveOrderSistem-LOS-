@@ -1,18 +1,30 @@
 import { computed, Injectable, Signal, inject, signal } from '@angular/core';
-import { ClientesService } from '../clientes/clientes.service';
 import { PersonalService } from '../personal/personal.service';
-import { EstadoMesa, Mesa, PedidoResumen, Reservacion, ZonaMesa } from './mesas.models';
+import { EstadoMesa, Mesa, Reservacion, ZonaMesa } from './mesas.models';
+
+const PEDIDOS_DEMO: Record<number, string> = {
+  1: 'pedido-209',
+  2: 'pedido-206',
+  3: 'pedido-1039',
+  4: 'pedido-204',
+  5: 'pedido-211',
+  6: 'pedido-1048',
+  8: 'pedido-207',
+  10: 'pedido-212',
+  11: 'pedido-1042',
+  12: 'pedido-210',
+  13: 'pedido-205',
+  14: 'pedido-208',
+};
 
 @Injectable({ providedIn: 'root' })
 export class MesasService {
-  private readonly clientesService = inject(ClientesService);
   private readonly personalService = inject(PersonalService);
   private readonly estadoMesas = signal(this.crearMesasMock());
   private readonly estadoReservaciones = signal<Reservacion[]>([
     {
       id: 'res-015',
       mesaId: 'mesa-15',
-      clienteId: 'cliente-mariana',
       cliente: 'Mariana López',
       telefono: '55 1234 5678',
       personas: 4,
@@ -22,7 +34,6 @@ export class MesasService {
     {
       id: 'res-018',
       mesaId: 'mesa-18',
-      clienteId: 'cliente-jorge',
       cliente: 'Jorge Mendoza',
       telefono: '55 2345 6789',
       personas: 2,
@@ -32,7 +43,6 @@ export class MesasService {
     {
       id: 'res-023',
       mesaId: 'mesa-23',
-      clienteId: 'cliente-sofia',
       cliente: 'Sofía Herrera',
       telefono: '55 3456 7890',
       personas: 5,
@@ -42,7 +52,6 @@ export class MesasService {
     {
       id: 'res-027',
       mesaId: 'mesa-27',
-      clienteId: 'cliente-diego',
       cliente: 'Diego Navarro',
       telefono: '55 4567 8901',
       personas: 3,
@@ -52,31 +61,6 @@ export class MesasService {
   ]);
   readonly mesas: Signal<Mesa[]> = this.estadoMesas.asReadonly();
   readonly reservaciones: Signal<Reservacion[]> = this.estadoReservaciones.asReadonly();
-  private readonly estadoPedidos = signal<PedidoResumen[]>([
-    {
-      id: 'pedido-1048',
-      folio: '#1048',
-      articulos: ['2 hamburguesas clásicas', 'Papas trufadas', '2 limonadas'],
-      total: 684,
-      estado: 'En preparación',
-    },
-    {
-      id: 'pedido-1039',
-      folio: '#1039',
-      articulos: ['Pizza margarita', 'Ensalada de la casa', 'Agua mineral'],
-      total: 512,
-      estado: 'Listo para cobrar',
-    },
-    {
-      id: 'pedido-1042',
-      folio: '#1042',
-      articulos: ['Pasta al pesto', 'Pan de ajo', '2 cafés americanos'],
-      total: 438,
-      estado: 'En preparación',
-    },
-  ]);
-  readonly pedidos: Signal<PedidoResumen[]> = this.estadoPedidos.asReadonly();
-  private siguienteFolio = 1055;
   private siguienteReservacionId = 1;
 
   obtenerReservacion(mesaId: string): Signal<Reservacion | undefined> {
@@ -86,27 +70,12 @@ export class MesasService {
     });
   }
 
-  obtenerPedido(pedidoId: string): Signal<PedidoResumen | undefined> {
-    return computed(() => {
-      const pedido = this.estadoPedidos().find((item) => item.id === pedidoId);
-      return pedido ? { ...pedido, articulos: [...pedido.articulos] } : undefined;
-    });
-  }
-
   guardarReservacion(reservacion: Reservacion): Signal<Mesa[]> {
     const mesa = this.buscarMesa(reservacion.mesaId);
-    const cliente = this.clientesService.obtenerPorId(reservacion.clienteId)();
-
-    if (!cliente) {
-      throw new Error(`No se encontró el cliente "${reservacion.clienteId}".`);
-    }
-
     const existente = this.estadoReservaciones().find((item) => item.mesaId === reservacion.mesaId);
     const guardada: Reservacion = {
       ...reservacion,
       id: existente?.id ?? `res-nueva-${this.siguienteReservacionId}`,
-      cliente: cliente.nombre,
-      telefono: cliente.telefono,
     };
     if (!existente) {
       this.siguienteReservacionId += 1;
@@ -120,6 +89,22 @@ export class MesasService {
       estado: 'reservada',
       horaReservacion: guardada.fechaHora.split('T')[1] ?? '18:00',
     });
+    return this.mesas;
+  }
+
+  confirmarLlegada(mesaId: string): Signal<Mesa[]> {
+    const mesa = this.buscarMesa(mesaId);
+
+    if (mesa.estado !== 'reservada') {
+      throw new Error(`La mesa "${mesaId}" no tiene una reservación pendiente.`);
+    }
+
+    this.actualizarMesa(mesaId, {
+      estado: 'ocupada',
+      minutosOcupada: 0,
+      horaReservacion: undefined,
+    });
+    this.eliminarReservacion(mesaId);
     return this.mesas;
   }
 
@@ -169,25 +154,17 @@ export class MesasService {
     return this.mesas;
   }
 
-  vincularPedido(mesaId: string): Signal<Mesa[]> {
+  vincularPedido(mesaId: string, pedidoId: string): Signal<Mesa[]> {
     const mesa = this.buscarMesa(mesaId);
-
-    if (mesa.pedidoId) {
-      return this.mesas;
+    if (!pedidoId.trim()) {
+      throw new RangeError('El identificador del pedido es obligatorio.');
     }
-
-    const id = `pedido-${this.siguienteFolio}`;
-    const pedido: PedidoResumen = {
-      id,
-      folio: `#${this.siguienteFolio}`,
-      articulos: ['Hamburguesa clásica', 'Papas de la casa', 'Limonada natural'],
-      total: 426,
-      estado: 'En preparación',
-    };
-    this.estadoPedidos.update((pedidos) => [...pedidos, pedido]);
-    this.siguienteFolio += 1;
-
-    this.actualizarMesa(mesaId, { estado: 'ocupada', pedidoId: id, minutosOcupada: 0 });
+    this.actualizarMesa(mesaId, {
+      estado: 'ocupada',
+      pedidoId,
+      minutosOcupada: mesa.estado === 'ocupada' ? mesa.minutosOcupada : 0,
+    });
+    this.eliminarReservacion(mesaId);
     return this.mesas;
   }
 
@@ -283,9 +260,7 @@ export class MesasService {
         ...(estado === 'ocupada'
           ? { meseroId: `mesero-${['ana', 'carlos', 'lucia', 'miguel', 'valeria'][numero % 5]}` }
           : {}),
-        ...(numero === 6 ? { pedidoId: 'pedido-1048' } : {}),
-        ...(numero === 3 ? { pedidoId: 'pedido-1039' } : {}),
-        ...(numero === 11 ? { pedidoId: 'pedido-1042' } : {}),
+        ...(PEDIDOS_DEMO[numero] ? { pedidoId: PEDIDOS_DEMO[numero] } : {}),
       });
     }
 

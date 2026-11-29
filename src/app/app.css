@@ -247,6 +247,108 @@ app-root {
   margin-left: 252px;
 }
 
+.app-shell.welcome-active .sidebar,
+.app-shell.welcome-active .topbar {
+  display: none;
+}
+
+.app-shell.welcome-active .main-content,
+.app-shell.customer-active .main-content {
+  margin-left: 0;
+}
+
+.app-shell.welcome-active .main-content {
+  min-height: 100vh;
+}
+
+.app-shell.welcome-active .main-content > .page-content {
+  width: 100%;
+  min-height: 100vh;
+  padding: 0;
+}
+
+.app-shell.welcome-active .main-content > .page-content[hidden] {
+  display: none;
+}
+
+.customer-header {
+  display: flex;
+  min-height: 68px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 0 max(28px, calc((100vw - 1500px) / 2 + 42px));
+  border-bottom: 1px solid #e9ebf0;
+  background: #fff;
+}
+
+.customer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #172033;
+  text-decoration: none;
+}
+
+.customer-brand-mark {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  color: #fff;
+  border-radius: 10px;
+  background: #fb7958;
+}
+
+.customer-brand-mark svg {
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.customer-brand strong {
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.8px;
+}
+
+.customer-brand strong span {
+  color: #fb7958;
+}
+
+.customer-header-label {
+  color: #818999;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 1.25px;
+}
+
+.customer-header .customer-search {
+  width: min(30vw, 290px);
+  flex: 0 1 290px;
+  margin: 0;
+}
+
+.staff-access {
+  padding: 8px 11px;
+  color: #596477;
+  border: 1px solid #e6e9ef;
+  border-radius: 7px;
+  background: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.staff-access:hover {
+  color: #d96648;
+  border-color: #f2c2b5;
+  background: #fff8f5;
+}
+
 .topbar {
   display: flex;
   height: 65px;
@@ -868,27 +970,16 @@ app-root {
   font-weight: 700;
 }
 
-.modifier-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 8px;
-  padding: 4px 6px;
-  color: #738090;
-  border: 1px solid #edf0f3;
-  border-radius: 4px;
-  background: #f8f9fb;
+.product-description {
+  display: -webkit-box;
+  min-height: 29px;
+  overflow: hidden;
+  margin: 6px 0 0;
+  color: #858d9b;
   font-size: 8px;
-  line-height: 1;
-}
-
-.modifier-tag svg {
-  width: 12px;
-  height: 12px;
-  stroke: #939cab;
-  stroke-width: 1.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .product-footer {
@@ -944,6 +1035,30 @@ app-root {
 
 .availability-button.unavailable .toggle-thumb {
   transform: translateX(11px);
+}
+
+.availability-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #398d69;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.availability-status > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #49b98a;
+}
+
+.availability-status.unavailable {
+  color: #b94f55;
+}
+
+.availability-status.unavailable > span {
+  background: #df706d;
 }
 
 .card-actions {
@@ -1334,6 +1449,29 @@ app-root {
 }
 
 @media (max-width: 650px) {
+  .customer-header {
+    min-height: 58px;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 13px;
+  }
+
+  .customer-header-label,
+  .customer-header .customer-search kbd {
+    display: none;
+  }
+
+  .customer-header .customer-search {
+    width: 100%;
+    flex: 1 0 100%;
+    order: 3;
+    margin-bottom: 3px;
+  }
+
+  .staff-access {
+    padding: 7px 9px;
+  }
+
   .topbar {
     height: 55px;
     padding: 0 15px;
@@ -1667,9 +1805,20 @@ app-root {
   stroke-linejoin: round;
 }
 
-.order-reference > span:last-child {
+.order-reference-copy {
   display: grid;
   gap: 4px;
+}
+
+.checkout-order-select {
+  max-width: 180px;
+  padding: 7px 8px;
+  color: #596477;
+  border: 1px solid #e8ebf0;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  font-size: 9px;
 }
 
 .order-reference small {
@@ -3264,6 +3413,7 @@ app-root {
 .app-shell[data-theme="dark"] .summary-stat strong,
 .app-shell[data-theme="dark"] .checkout-card-heading h2,
 .app-shell[data-theme="dark"] .order-reference strong,
+.app-shell[data-theme="dark"] .checkout-order-select,
 .app-shell[data-theme="dark"] .order-line-name strong,
 .app-shell[data-theme="dark"] .order-line-price,
 .app-shell[data-theme="dark"] .total-due-row > div > span,
@@ -3297,6 +3447,7 @@ app-root {
 .app-shell[data-theme="dark"] .product-card,
 .app-shell[data-theme="dark"] .checkout-card,
 .app-shell[data-theme="dark"] .order-reference,
+.app-shell[data-theme="dark"] .checkout-order-select,
 .app-shell[data-theme="dark"] .item-modal {
   border-color: #2b3948;
   background: #17212c;

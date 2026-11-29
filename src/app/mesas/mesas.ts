@@ -1,26 +1,29 @@
-import { CurrencyPipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { ClientesService } from '../clientes/clientes.service';
-import { Cliente } from '../clientes/clientes.models';
+import { Router, RouterLink } from '@angular/router';
+import { MenuCatalogService, MenuItem } from '../menu/menu-catalog.service';
+import { EstadoPedido, ItemPedido, Pedido } from '../orders/orders.models';
+import { OrdersStore } from '../orders/orders.store';
 import { PersonalService } from '../personal/personal.service';
-import { EstadoMesa, Mesa, PedidoResumen, Reservacion, ZonaMesa } from './mesas.models';
+import { EstadoMesa, Mesa, Reservacion, ZonaMesa } from './mesas.models';
 import { MesasService } from './mesas.service';
 
 type FiltroZona = 'todas' | ZonaMesa;
 
 @Component({
   selector: 'app-mesas',
-  imports: [CurrencyPipe, ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './mesas.html',
 })
 export class Mesas {
   private readonly mesasService = inject(MesasService);
   private readonly personalService = inject(PersonalService);
-  private readonly clientesService = inject(ClientesService);
+  private readonly menuCatalog = inject(MenuCatalogService);
+  private readonly ordersStore = inject(OrdersStore);
+  private readonly router = inject(Router);
 
   protected readonly mesas = this.mesasService.mesas;
+  protected readonly catalogItems = this.menuCatalog.items;
   protected readonly meseros = computed(() =>
     this.personalService.meseros().filter((mesero) => mesero.activo),
   );
@@ -29,14 +32,48 @@ export class Mesas {
   protected readonly mesaSeleccionada = computed(
     () => this.mesas().find((mesa) => mesa.id === this.mesaSeleccionadaId()) ?? null,
   );
-  protected readonly pedidoSeleccionado = signal<PedidoResumen | null>(null);
+  protected readonly pedidoSeleccionado = computed(() => {
+    const mesa = this.mesaSeleccionada();
+    return mesa ? this.ordersStore.pedidoParaMesa(mesa.id) ?? null : null;
+  });
+  protected readonly pedidoModalAbierto = signal(false);
+  protected readonly itemsBorrador = signal<Record<number, {
+    cantidad: number;
+    extras: string;
+    sin: string;
+    nota: string;
+  }>>({});
   protected readonly meseroIdSeleccionado = signal('');
   protected readonly mensajeGuardado = signal('');
-  protected readonly consultaCliente = signal('');
-  protected readonly mostrarListaClientes = signal(false);
-  protected readonly clientesCoincidentes = computed(() =>
-    this.clientesService.buscar(this.consultaCliente())(),
-  );
+  protected readonly busquedaReservacion = signal('');
+  protected readonly reservacionSeleccionada = computed(() => {
+    const mesa = this.mesaSeleccionada();
+    return mesa ? (this.mesasService.obtenerReservacion(mesa.id)() ?? null) : null;
+  });
+  protected readonly mesasCoincidentes = computed(() => {
+    const consulta = this.busquedaReservacion().trim().toLocaleLowerCase('es-MX');
+    const telefono = consulta.replace(/\D/g, '');
+
+    if (!consulta) {
+      return [];
+    }
+
+    return this.mesas().filter((mesa) => {
+      if (mesa.estado !== 'reservada') {
+        return false;
+      }
+
+      const reservacion = this.mesasService.obtenerReservacion(mesa.id)();
+      if (!reservacion) {
+        return false;
+      }
+
+      return (
+        reservacion.cliente.toLocaleLowerCase('es-MX').includes(consulta) ||
+        (telefono.length > 0 && reservacion.telefono.replace(/\D/g, '').includes(telefono))
+      );
+    });
+  });
   protected readonly mesasFiltradas = computed(() =>
     this.mesas().filter((mesa) => this.filtroZona() === 'todas' || mesa.zona === this.filtroZona()),
   );
@@ -51,7 +88,6 @@ export class Mesas {
     { id: 'barra', etiqueta: 'Barra' },
   ];
   protected readonly reservacionForm = new FormGroup({
-    clienteId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     cliente: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     telefono: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     personas: new FormControl(2, {
@@ -69,6 +105,43 @@ export class Mesas {
     this.filtroZona.set(zona);
   }
 
+  protected actualizarBusquedaReservacion(event: Event): void {
+    if (!(event.target instanceof HTMLInputElement)) {
+      return;
+    }
+
+    const consulta = event.target.value;
+    this.busquedaReservacion.set(consulta);
+    const texto = consulta.trim().toLocaleLowerCase('es-MX');
+    const telefono = texto.replace(/\D/g, '');
+    const coincidenciaExacta = this.mesas().find((mesa) => {
+      if (mesa.estado !== 'reservada') {
+        return false;
+      }
+
+      const reservacion = this.mesasService.obtenerReservacion(mesa.id)();
+      return (
+        reservacion !== undefined &&
+        (reservacion.cliente.toLocaleLowerCase('es-MX') === texto ||
+          (telefono.length > 0 && reservacion.telefono.replace(/\D/g, '') === telefono))
+      );
+    });
+
+    if (coincidenciaExacta) {
+      this.filtroZona.set('todas');
+      this.seleccionarMesa(coincidenciaExacta);
+    }
+  }
+
+  protected limpiarBusquedaReservacion(): void {
+    this.busquedaReservacion.set('');
+  }
+
+  protected mesaCoincideBusqueda(mesa: Mesa): boolean {
+    const consulta = this.busquedaReservacion().trim();
+    return !consulta || this.mesasCoincidentes().some((coincidencia) => coincidencia.id === mesa.id);
+  }
+
   protected nuevaReservacion(): void {
     const mesaDisponible = this.mesas().find((mesa) => mesa.estado === 'disponible');
     if (!mesaDisponible) {
@@ -82,13 +155,11 @@ export class Mesas {
 
   protected seleccionarMesa(mesa: Mesa): void {
     this.mesaSeleccionadaId.set(mesa.id);
-    this.pedidoSeleccionado.set(null);
     this.meseroIdSeleccionado.set(mesa.meseroId ?? '');
     const reservacion = this.mesasService.obtenerReservacion(mesa.id)();
     this.reservacionForm.reset(
       reservacion
         ? {
-            clienteId: reservacion.clienteId,
             cliente: reservacion.cliente,
             telefono: reservacion.telefono,
             personas: reservacion.personas,
@@ -96,7 +167,6 @@ export class Mesas {
             notas: reservacion.notas,
           }
         : {
-            clienteId: '',
             cliente: '',
             telefono: '',
             personas: mesa.capacidad,
@@ -104,51 +174,7 @@ export class Mesas {
             notas: '',
           },
     );
-    this.consultaCliente.set(reservacion?.cliente ?? '');
-    this.mostrarListaClientes.set(false);
     this.mensajeGuardado.set('');
-  }
-
-  protected actualizarConsultaCliente(event: Event): void {
-    if (event.target instanceof HTMLInputElement) {
-      this.consultaCliente.set(event.target.value);
-      this.reservacionForm.controls.clienteId.setValue('');
-      this.reservacionForm.controls.telefono.setValue('');
-      this.mostrarListaClientes.set(true);
-    }
-  }
-
-  protected editarTelefonoCliente(): void {
-    this.reservacionForm.controls.clienteId.setValue('');
-  }
-
-  protected seleccionarCliente(cliente: Cliente): void {
-    this.reservacionForm.patchValue({
-      clienteId: cliente.id,
-      cliente: cliente.nombre,
-      telefono: cliente.telefono,
-    });
-    this.consultaCliente.set(cliente.nombre);
-    this.mostrarListaClientes.set(false);
-  }
-
-  protected crearClienteNuevo(): void {
-    const nombre = this.reservacionForm.controls.cliente.value;
-    const telefono = this.reservacionForm.controls.telefono.value;
-
-    if (!nombre.trim() || !telefono.trim()) {
-      this.reservacionForm.controls.cliente.markAsTouched();
-      this.reservacionForm.controls.telefono.markAsTouched();
-      return;
-    }
-
-    this.clientesService.agregar({ nombre, telefono });
-    const cliente = this.clientesService.obtenerPorTelefono(telefono)();
-    if (!cliente) {
-      throw new Error('No se pudo recuperar el cliente recién agregado.');
-    }
-
-    this.seleccionarCliente(cliente);
   }
 
   protected guardarReservacion(): void {
@@ -162,7 +188,6 @@ export class Mesas {
     const reservacion: Reservacion = {
       id: '',
       mesaId: mesa.id,
-      clienteId: datos.clienteId,
       cliente: datos.cliente.trim(),
       telefono: datos.telefono.trim(),
       personas: datos.personas,
@@ -201,11 +226,20 @@ export class Mesas {
     }
   }
 
+  protected confirmarLlegada(): void {
+    const mesa = this.mesaSeleccionada();
+    if (!mesa) {
+      return;
+    }
+
+    this.mesasService.confirmarLlegada(mesa.id);
+    this.mensajeGuardado.set('Llegada confirmada. La mesa está ocupada y lista para vincular un pedido.');
+  }
+
   protected liberarMesa(): void {
     const mesa = this.mesaSeleccionada();
     if (mesa) {
       this.mesasService.liberarMesa(mesa.id);
-      this.pedidoSeleccionado.set(null);
       this.seleccionarMesa({
         ...mesa,
         estado: 'disponible',
@@ -224,24 +258,121 @@ export class Mesas {
       return;
     }
 
-    if (!mesa.pedidoId) {
-      this.mesasService.vincularPedido(mesa.id);
-    }
-
-    const mesaActualizada = this.mesas().find((item) => item.id === mesa.id);
-    if (!mesaActualizada) {
-      throw new Error(`No se pudo actualizar la mesa "${mesa.id}".`);
-    }
-
-    this.pedidoSeleccionado.set(
-      mesaActualizada.pedidoId
-        ? (this.mesasService.obtenerPedido(mesaActualizada.pedidoId)() ?? null)
-        : null,
-    );
+    this.itemsBorrador.set({});
+    this.pedidoModalAbierto.set(true);
   }
 
-  protected pedidoPara(mesa: Mesa): PedidoResumen | undefined {
-    return mesa.pedidoId ? this.mesasService.obtenerPedido(mesa.pedidoId)() : undefined;
+  protected pedidoPara(mesa: Mesa): Pedido | undefined {
+    return this.ordersStore.pedidoParaMesa(mesa.id);
+  }
+
+  protected datosBorrador(item: MenuItem): {
+    cantidad: number;
+    extras: string;
+    sin: string;
+    nota: string;
+  } {
+    return this.itemsBorrador()[item.id] ?? { cantidad: 0, extras: '', sin: '', nota: '' };
+  }
+
+  protected actualizarBorrador(
+    itemId: number,
+    campo: 'cantidad' | 'extras' | 'sin' | 'nota',
+    event: Event,
+  ): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+      return;
+    }
+
+    const actual = this.itemsBorrador()[itemId] ?? {
+      cantidad: 0,
+      extras: '',
+      sin: '',
+      nota: '',
+    };
+    const cantidad = Number(target.value);
+    const value =
+      campo === 'cantidad'
+        ? Number.isFinite(cantidad)
+          ? Math.max(0, Math.floor(cantidad))
+          : 0
+        : target.value;
+    this.itemsBorrador.update((items) => ({
+      ...items,
+      [itemId]: { ...actual, [campo]: value },
+    }));
+  }
+
+  protected enviarACocina(): void {
+    const mesa = this.mesaSeleccionada();
+    if (!mesa) {
+      return;
+    }
+
+    const items: ItemPedido[] = this.catalogItems()
+      .filter((item) => item.available)
+      .flatMap((item) => {
+        const draft = this.datosBorrador(item);
+        if (draft.cantidad < 1) {
+          return [];
+        }
+
+        return [{
+          id: '',
+          nombre: item.name,
+          cantidad: draft.cantidad,
+          precio: item.price,
+          extras: this.modificadores(draft.extras),
+          sin: this.modificadores(draft.sin),
+          nota: draft.nota.trim(),
+        }];
+      });
+
+    if (!items.length) {
+      this.mensajeGuardado.set('Selecciona al menos un platillo disponible.');
+      return;
+    }
+
+    this.ordersStore.agregarItems(mesa, items);
+    this.pedidoModalAbierto.set(false);
+    this.mensajeGuardado.set('Pedido enviado a cocina.');
+  }
+
+  protected cerrarPedidoModal(): void {
+    this.pedidoModalAbierto.set(false);
+  }
+
+  protected irACobrar(): void {
+    const pedido = this.pedidoSeleccionado();
+    if (!pedido) {
+      return;
+    }
+
+    this.ordersStore.seleccionarParaCobrar(pedido.id);
+    void this.router.navigateByUrl('/pedidos');
+  }
+
+  protected totalPedido(pedido: Pedido): number {
+    return pedido.items.reduce((total, item) => total + item.cantidad * item.precio, 0);
+  }
+
+  protected formatoMoneda(amount: number): string {
+    return new Intl.NumberFormat('es-MX', {
+      currency: 'MXN',
+      currencyDisplay: 'narrowSymbol',
+      maximumFractionDigits: 2,
+      minimumFractionDigits: 2,
+      style: 'currency',
+    }).format(amount);
+  }
+
+  protected resumenPedido(pedido: Pedido): string {
+    return pedido.items.map((item) => `${item.cantidad} ${item.nombre}`).join(' · ');
+  }
+
+  private modificadores(value: string): string[] {
+    return value.split(',').map((item) => item.trim()).filter(Boolean);
   }
 
   protected nombreZona(zona: ZonaMesa): string {
@@ -251,6 +382,16 @@ export class Mesas {
       barra: 'Barra',
     };
     return nombres[zona];
+  }
+
+  protected estadoPedidoVisible(estado: EstadoPedido): string {
+    const nombres: Record<EstadoPedido, string> = {
+      pendiente: 'Pendiente',
+      en_preparacion: 'En preparación',
+      listo: 'Listo',
+      pagado: 'Pagado',
+    };
+    return nombres[estado];
   }
 
   protected textoEstado(estado: EstadoMesa): string {
@@ -269,15 +410,6 @@ export class Mesas {
     const [horaTexto = '0', minutos = '00'] = hora.split(':');
     const horaNumero = Number(horaTexto);
     return `${horaNumero % 12 || 12}:${minutos} ${horaNumero >= 12 ? 'PM' : 'AM'}`;
-  }
-
-  protected iniciales(nombre: string): string {
-    return nombre
-      .split(' ')
-      .map((parte) => parte[0] ?? '')
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
   }
 
   protected estadoSiguiente(estado: EstadoMesa): string {
