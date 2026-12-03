@@ -63,22 +63,21 @@
             [(ngModel)]="password"
           />
         </div>
-        <button type="button" class="link-small link-small--right link-button" (click)="showRecoveryMessage = !showRecoveryMessage">
+        <button type="button" class="link-small link-small--right link-button" (click)="recoverPassword()">
           Olvidé mi contraseña
         </button>
       </div>
 
-      @if (showRecoveryMessage) {
-        <p class="login-message" role="status">La recuperación de contraseña estará disponible al conectar un servicio de correo.</p>
+      @if (recoveryMessage) {
+        <p class="login-message" role="status">{{ recoveryMessage }}</p>
       }
       @if (errorMessage) {
         <p class="login-error" role="alert">{{ errorMessage }}</p>
       }
-      <button type="submit" class="btn-login" [disabled]="loginForm.invalid">Iniciar Sesión</button>
+      <button type="submit" class="btn-login" [disabled]="loginForm.invalid || submitting">
+        {{ submitting ? 'Conectando...' : 'Iniciar Sesión' }}
+      </button>
       </form>
-
-      <p class="demo-hint">Acceso de demostración<br /><strong>admin&#64;bistroos.com</strong> · <strong>bistro123</strong></p>
-      <p class="demo-notice">Modo de demostración: no uses credenciales reales.</p>
 
       <p class="login-card__footer">Universidad Tecnológica del Sur de Sonora</p>
     </div>

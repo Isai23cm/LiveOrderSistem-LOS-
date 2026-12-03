@@ -47,6 +47,9 @@
     @if (mensaje()) {
       <p class="staff-message" role="status">{{ mensaje() }}</p>
     }
+    @if (error()) {
+      <p class="staff-message" role="alert">{{ error() }}</p>
+    }
 
     <div class="staff-table-wrap">
       <table class="staff-table">
