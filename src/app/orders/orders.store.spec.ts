@@ -1,27 +1,54 @@
-import '@angular/compiler';
-import { Injector } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { SUPABASE_CONFIG } from '../supabase/supabase-rest.service';
 import { MesasService } from '../mesas/mesas.service';
-import { PaymentsService } from '../payment-history/payments.service';
-import { PersonalService } from '../personal/personal.service';
 import { OrdersStore } from './orders.store';
 
 describe('OrdersStore', () => {
-  beforeEach(() => localStorage.removeItem('bistroos-payments'));
+  let store: OrdersStore;
+  let mesas: MesasService;
+  let http: HttpTestingController;
 
-  it('shares order and table changes through kitchen dispatch and payment', () => {
-    const injector = Injector.create({
-      providers: [PersonalService, PaymentsService, MesasService, OrdersStore],
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: SUPABASE_CONFIG,
+          useValue: { url: 'https://example.supabase.co', anonKey: 'public-test-key' },
+        },
+      ],
     });
-    const store = injector.get(OrdersStore);
-    const mesas = injector.get(MesasService);
-    const mesa = mesas.mesas().find((item) => item.id === 'mesa-16');
+    store = TestBed.inject(OrdersStore);
+    mesas = TestBed.inject(MesasService);
+    http = TestBed.inject(HttpTestingController);
+  });
 
-    expect(mesa).toBeTruthy();
-    if (!mesa) {
-      return;
-    }
+  afterEach(() => http.verify());
 
-    const pedido = store.agregarItems(mesa, [
+  it('creates an order with items through one transactional REST function', async () => {
+    const loadingTables = mesas.load();
+    http.expectOne((request) => request.url.endsWith('/rest/v1/mesas')).flush([
+      {
+        id: 'table-id',
+        numero_mesa: '16',
+        zona: 'Salón principal',
+        capacidad: 4,
+        estado: 'disponible',
+        mesero_asignado_id: null,
+        ocupada_desde: null,
+      },
+    ]);
+    http.expectOne((request) => request.url.endsWith('/rest/v1/reservaciones')).flush([]);
+    await loadingTables;
+
+    const mesa = mesas.mesas()[0];
+    const creating = store.agregarItems(mesa, [
       {
         id: '',
         nombre: 'Pizza margarita',
@@ -32,34 +59,50 @@ describe('OrdersStore', () => {
         nota: 'Bien cocida',
       },
     ]);
+    const createRequest = http.expectOne(
+      'https://example.supabase.co/rest/v1/rpc/create_order_with_items',
+    );
+    expect(createRequest.request.body.p_mesa_id).toBe('table-id');
+    expect(createRequest.request.body.p_items[0].extras_notas).toContain('Queso extra');
+    createRequest.flush([
+      {
+        id: 'order-id',
+        folio: '#ORD-1001-ABC',
+        mesa_id: 'table-id',
+        mesero_id: null,
+        estado_pedido: 'abierto',
+        despachado: false,
+        created_at: '2026-12-03T02:00:00.000Z',
+      },
+    ]);
+    await Promise.resolve();
+    http.expectOne(
+      (request) =>
+        request.url.endsWith('/rest/v1/pedido_items') &&
+        request.params.get('pedido_id') === 'eq.order-id',
+    ).flush([
+      {
+        id: 'order-item-id',
+        pedido_id: 'order-id',
+        nombre_platillo: 'Pizza margarita',
+        cantidad: 2,
+        precio_unitario: 14,
+        extras_notas: JSON.stringify({
+          extras: ['Queso extra'],
+          sin: [],
+          nota: 'Bien cocida',
+        }),
+      },
+    ]);
 
-    expect(pedido.folio).toBe('#1056');
-    expect(store.pedidoParaMesa(mesa.id)).toMatchObject({
+    const pedido = await creating;
+    expect(pedido).toMatchObject({
+      id: 'order-id',
       estado: 'pendiente',
       mesaNombre: 'Mesa 16',
       items: [{ cantidad: 2, extras: ['Queso extra'], nota: 'Bien cocida' }],
     });
-    expect(mesas.mesas().find((item) => item.id === mesa.id)).toMatchObject({
-      estado: 'ocupada',
-      minutosOcupada: 0,
-      pedidoId: pedido.id,
-    });
-
-    store.avanzarEstado(pedido.id);
-    store.avanzarEstado(pedido.id);
-    expect(store.pedidoParaMesa(mesa.id)?.estado).toBe('listo');
-    store.avanzarEstado(pedido.id);
-    expect(store.pedidosEnCocina().some((item) => item.id === pedido.id)).toBe(false);
-    expect(store.pedidoParaMesa(mesa.id)?.despachado).toBe(true);
-
-    store.registrarPago(pedido.id, 32.48, 'Tarjeta', 'Administrador');
-    expect(store.pedidosActivos().some((item) => item.id === pedido.id)).toBe(false);
-    expect(mesas.mesas().find((item) => item.id === mesa.id)?.estado).toBe('disponible');
-    expect(injector.get(PaymentsService).list()[0]).toMatchObject({
-      table: 'Mesa 16',
-      amount: 32.48,
-      method: 'Tarjeta',
-    });
-    injector.destroy();
+    expect(store.pedidoParaMesa('table-id')?.id).toBe('order-id');
+    expect(mesas.mesas()[0]).toMatchObject({ estado: 'ocupada', pedidoId: 'order-id' });
   });
 });

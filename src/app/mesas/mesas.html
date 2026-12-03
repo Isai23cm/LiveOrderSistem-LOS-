@@ -24,6 +24,9 @@
       </button>
     </div>
   </header>
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
 
   <div class="mesas-layout">
     <section class="panel map-panel" aria-labelledby="map-title">
@@ -309,9 +312,9 @@
             <button class="primary-button checkin-button" type="button" (click)="confirmarLlegada()">
               Confirmar llegada (Ocupar mesa)
             </button>
-          } @else {
+          } @else if (mesa.estado === 'disponible') {
             <button class="secondary-button" type="button" (click)="cambiarEstado()">
-              Cambiar estado a {{ estadoSiguiente(mesa.estado) }}
+              Ocupar mesa
             </button>
           }
           <button

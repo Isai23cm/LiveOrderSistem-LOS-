@@ -14,10 +14,16 @@ import { WelcomeComponent } from './welcome/welcome.component';
 })
 class RoutePlaceholder {}
 
-const requireAdministrator: CanActivateFn = () => {
+const requireStaff: CanActivateFn = () => {
   const auth = inject(AuthService);
   const router = inject(Router);
   return auth.isAuthenticated ? true : router.parseUrl('/');
+};
+
+const requireAdministrator: CanActivateFn = () => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+  return auth.currentRole === 'administrador' ? true : router.parseUrl('/');
 };
 
 const welcomeGuard: CanActivateFn = () => {
@@ -36,14 +42,14 @@ export const routes: Routes = [
   { path: '', component: WelcomeComponent, pathMatch: 'full', canActivate: [welcomeGuard] },
   { path: 'login', component: LoginComponent, canActivate: [loginGuard] },
   { path: 'menu', component: RoutePlaceholder },
-  { path: 'cocina', component: RoutePlaceholder, canActivate: [requireAdministrator] },
-  { path: 'pedidos', component: RoutePlaceholder, canActivate: [requireAdministrator] },
-  { path: 'mesas', component: Mesas, canActivate: [requireAdministrator] },
+  { path: 'cocina', component: RoutePlaceholder, canActivate: [requireStaff] },
+  { path: 'pedidos', component: RoutePlaceholder, canActivate: [requireStaff] },
+  { path: 'mesas', component: Mesas, canActivate: [requireStaff] },
   { path: 'personal', component: Personal, canActivate: [requireAdministrator] },
   {
     path: 'historial-pagos',
     component: PaymentHistoryComponent,
-    canActivate: [requireAdministrator],
+    canActivate: [requireStaff],
   },
   { path: 'payment-history', redirectTo: 'historial-pagos', pathMatch: 'full' },
   { path: '**', redirectTo: '' },

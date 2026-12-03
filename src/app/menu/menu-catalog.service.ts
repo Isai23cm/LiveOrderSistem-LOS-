@@ -1,9 +1,11 @@
-import { Injectable, Signal, signal } from '@angular/core';
+import { Injectable, Signal, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { SupabaseRestService } from '../supabase/supabase-rest.service';
 
 export type MenuCategory = 'Hamburguesas' | 'Pizzas' | 'Acompañamientos' | 'Bebidas' | 'Postres';
 
 export interface MenuItem {
-  id: number;
+  id: string;
   name: string;
   description: string;
   price: number;
@@ -20,127 +22,97 @@ export interface MenuItemDraft {
   image: string;
 }
 
+interface MenuItemRow {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  precio: number;
+  categoria: MenuCategory;
+  imagen_url: string;
+  disponible: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class MenuCatalogService {
-  private readonly state = signal<MenuItem[]>([
-    {
-      id: 1,
-      name: 'Hamburguesa doble con queso',
-      description: 'Doble carne a la parrilla con queso cheddar, lechuga y salsa de la casa.',
-      price: 12.99,
-      category: 'Hamburguesas',
-      image:
-        'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 2,
-      name: 'Hamburguesa Smash clásica',
-      description: 'Carne smash con queso americano, pepinillos y cebolla en pan brioche.',
-      price: 10.5,
-      category: 'Hamburguesas',
-      image:
-        'https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 3,
-      name: 'Hamburguesa BBQ con tocino',
-      description: 'Carne a la parrilla, tocino crujiente, queso y salsa BBQ ahumada.',
-      price: 13.75,
-      category: 'Hamburguesas',
-      image:
-        'https://images.unsplash.com/photo-1572802419224-296b0aeee0d9?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 4,
-      name: 'Hamburguesa de champiñones y queso suizo',
-      description: 'Champiñones salteados, queso suizo y cebolla caramelizada.',
-      price: 12.25,
-      category: 'Hamburguesas',
-      image:
-        'https://images.unsplash.com/photo-1603064752734-4c48eff53d05?auto=format&fit=crop&w=900&q=85',
-      available: false,
-    },
-    {
-      id: 5,
-      name: 'Pizza margarita',
-      description: 'Salsa de tomate, mozzarella fresca, albahaca y aceite de oliva.',
-      price: 14,
-      category: 'Pizzas',
-      image:
-        'https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 6,
-      name: 'Papas trufadas con parmesano',
-      description: 'Papas crujientes con aceite de trufa, parmesano y perejil.',
-      price: 7.5,
-      category: 'Acompañamientos',
-      image:
-        'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 7,
-      name: 'Latte de vainilla helado',
-      description: 'Espresso con leche fría y un toque de vainilla.',
-      price: 5.25,
-      category: 'Bebidas',
-      image:
-        'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=900&q=85',
-      available: true,
-    },
-    {
-      id: 8,
-      name: 'Pastel de chocolate',
-      description: 'Pastel húmedo de chocolate con ganache y cacao.',
-      price: 8,
-      category: 'Postres',
-      image:
-        'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?auto=format&fit=crop&w=900&q=85',
-      available: false,
-    },
-  ]);
+  private readonly rest = inject(SupabaseRestService);
+  private readonly state = signal<MenuItem[]>([]);
   readonly items: Signal<MenuItem[]> = this.state.asReadonly();
-  private nextId = 9;
 
-  toggleAvailability(itemId: number): void {
+  async load(): Promise<void> {
+    const rows = await firstValueFrom(this.rest.select<MenuItemRow>('menu_items'));
+    this.state.set(rows.map((row) => this.fromRow(row)));
+  }
+
+  async toggleAvailability(itemId: string): Promise<void> {
     const item = this.findItem(itemId);
-    this.state.update((items) =>
-      items.map((current) =>
-        current.id === item.id ? { ...current, available: !current.available } : current,
+    const rows = await firstValueFrom(
+      this.rest.update<MenuItemRow>(
+        'menu_items',
+        { id: itemId },
+        { disponible: !item.available },
       ),
     );
+    this.replaceFromResponse(itemId, rows);
   }
 
-  save(draft: MenuItemDraft, itemId: number | null): void {
+  async save(draft: MenuItemDraft, itemId: string | null): Promise<void> {
+    const values = {
+      nombre: draft.name,
+      descripcion: draft.description,
+      precio: draft.price,
+      categoria: draft.category,
+      imagen_url: draft.image,
+    };
+    const rows = itemId === null
+      ? await firstValueFrom(
+          this.rest.insert<MenuItemRow, typeof values>('menu_items', values),
+        )
+      : await firstValueFrom(
+          this.rest.update<MenuItemRow>('menu_items', { id: itemId }, values),
+        );
     if (itemId === null) {
-      this.state.update((items) => [
-        { ...draft, id: this.nextId++, available: true },
-        ...items,
-      ]);
-      return;
+      const created = rows[0];
+      if (!created) {
+        throw new Error('Supabase no devolvió el platillo creado.');
+      }
+      this.state.update((items) => [this.fromRow(created), ...items]);
+    } else {
+      this.replaceFromResponse(itemId, rows);
     }
-
-    this.findItem(itemId);
-    this.state.update((items) =>
-      items.map((item) => (item.id === itemId ? { ...item, ...draft } : item)),
-    );
   }
 
-  delete(itemId: number): void {
-    this.findItem(itemId);
+  async delete(itemId: string): Promise<void> {
+    await firstValueFrom(this.rest.delete('menu_items', { id: itemId }));
     this.state.update((items) => items.filter((item) => item.id !== itemId));
   }
 
-  private findItem(itemId: number): MenuItem {
+  private replaceFromResponse(itemId: string, rows: MenuItemRow[]): void {
+    const updated = rows[0];
+    if (!updated) {
+      throw new Error(`No se encontró el platillo "${itemId}" en Supabase.`);
+    }
+    this.state.update((items) =>
+      items.map((item) => (item.id === itemId ? this.fromRow(updated) : item)),
+    );
+  }
+
+  private findItem(itemId: string): MenuItem {
     const item = this.state().find((candidate) => candidate.id === itemId);
     if (!item) {
       throw new Error(`No se encontró el platillo "${itemId}".`);
     }
     return item;
+  }
+
+  private fromRow(row: MenuItemRow): MenuItem {
+    return {
+      id: row.id,
+      name: row.nombre,
+      description: row.descripcion,
+      price: Number(row.precio),
+      category: row.categoria,
+      image: row.imagen_url,
+      available: row.disponible,
+    };
   }
 }

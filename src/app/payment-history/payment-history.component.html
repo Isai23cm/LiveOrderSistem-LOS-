@@ -1,5 +1,8 @@
 <section class="content" aria-labelledby="payment-history-title">
   <h1 class="page-title" id="payment-history-title">Historial de pagos</h1>
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
 
   <div class="toolbar">
     <div class="filters">

@@ -1,50 +1,116 @@
-import '@angular/compiler';
-import { Injector } from '@angular/core';
-import { PersonalService } from '../personal/personal.service';
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { SUPABASE_CONFIG } from '../supabase/supabase-rest.service';
 import { MesasService } from './mesas.service';
 
 describe('MesasService', () => {
-  it('updates mesa and reservation signals using client and active staff ids', () => {
-    const injector = Injector.create({
-      providers: [PersonalService, MesasService],
+  let service: MesasService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: SUPABASE_CONFIG,
+          useValue: { url: 'https://example.supabase.co', anonKey: 'public-test-key' },
+        },
+      ],
     });
-    const mesasService = injector.get(MesasService);
-    const personalService = injector.get(PersonalService);
+    service = TestBed.inject(MesasService);
+    http = TestBed.inject(HttpTestingController);
+  });
 
-    expect(mesasService.mesas().length).toBe(28);
-    expect(mesasService.mesas().filter((mesa) => mesa.estado === 'ocupada').length).toBe(14);
+  afterEach(() => http.verify());
 
-    mesasService.guardarReservacion({
+  it('loads tables and reservations from the SQL schema', async () => {
+    const loading = service.load();
+    http.expectOne((request) => request.url.endsWith('/rest/v1/mesas')).flush([
+      {
+        id: 'table-id',
+        numero_mesa: '01',
+        zona: 'Salón principal',
+        capacidad: 4,
+        estado: 'reservada',
+        mesero_asignado_id: null,
+        ocupada_desde: null,
+      },
+    ]);
+    http.expectOne((request) => request.url.endsWith('/rest/v1/reservaciones')).flush([
+      {
+        id: 'reservation-id',
+        mesa_id: 'table-id',
+        nombre_cliente: 'Mariana López',
+        telefono: '55 1234 5678',
+        personas: 2,
+        fecha_hora: '2026-12-03T02:30:00.000Z',
+        notas: null,
+        estado: 'reservada',
+      },
+    ]);
+    await loading;
+
+    expect(service.mesas()).toMatchObject([
+      { id: 'table-id', numero: 1, estado: 'reservada', zona: 'salon' },
+    ]);
+    expect(service.obtenerReservacion('table-id')()?.cliente).toBe('Mariana López');
+  });
+
+  it('uses database functions to reserve a table and confirm arrival', async () => {
+    const loading = service.load();
+    http.expectOne((request) => request.url.endsWith('/rest/v1/mesas')).flush([
+      {
+        id: 'table-id',
+        numero_mesa: '01',
+        zona: 'Salón principal',
+        capacidad: 4,
+        estado: 'disponible',
+        mesero_asignado_id: null,
+        ocupada_desde: null,
+      },
+    ]);
+    http.expectOne((request) => request.url.endsWith('/rest/v1/reservaciones')).flush([]);
+    await loading;
+
+    const saving = service.guardarReservacion({
       id: '',
-      mesaId: 'mesa-16',
+      mesaId: 'table-id',
       cliente: 'Mariana López',
       telefono: '55 1234 5678',
       personas: 2,
-      fechaHora: '2026-11-17T19:00',
+      fechaHora: '2026-12-03T19:00',
       notas: '',
     });
-    expect(mesasService.obtenerReservacion('mesa-16')()?.cliente).toBe('Mariana López');
-    expect(mesasService.mesas().find((mesa) => mesa.id === 'mesa-16')?.estado).toBe('reservada');
+    const reserve = http.expectOne('https://example.supabase.co/rest/v1/rpc/reserve_table');
+    expect(reserve.request.body.p_mesa_id).toBe('table-id');
+    reserve.flush([
+      {
+        id: 'reservation-id',
+        mesa_id: 'table-id',
+        nombre_cliente: 'Mariana López',
+        telefono: '55 1234 5678',
+        personas: 2,
+        fecha_hora: '2026-12-04T02:00:00.000Z',
+        notas: null,
+        estado: 'reservada',
+      },
+    ]);
+    await saving;
+    expect(service.mesas()[0].estado).toBe('reservada');
 
-    mesasService.asignarMesero('mesa-16', 'mesero-ana');
-    expect(mesasService.mesas().find((mesa) => mesa.id === 'mesa-16')?.meseroId).toBe('mesero-ana');
-
-    personalService.desactivar('mesero-ana');
-    expect(() => mesasService.asignarMesero('mesa-16', 'mesero-ana')).toThrow();
-    injector.destroy();
-  });
-
-  it('confirms a reservation arrival and starts the occupancy timer at zero', () => {
-    const injector = Injector.create({ providers: [PersonalService, MesasService] });
-    const mesasService = injector.get(MesasService);
-
-    mesasService.confirmarLlegada('mesa-15');
-
-    expect(mesasService.mesas().find((mesa) => mesa.id === 'mesa-15')).toMatchObject({
-      estado: 'ocupada',
-      minutosOcupada: 0,
-    });
-    expect(mesasService.obtenerReservacion('mesa-15')()).toBeUndefined();
-    injector.destroy();
+    const confirming = service.confirmarLlegada('table-id');
+    const confirm = http.expectOne(
+      'https://example.supabase.co/rest/v1/rpc/confirm_reservation_arrival',
+    );
+    expect(confirm.request.body.p_reservacion_id).toBe('reservation-id');
+    confirm.flush(null);
+    await confirming;
+    expect(service.mesas()[0].estado).toBe('ocupada');
+    expect(service.obtenerReservacion('table-id')()).toBeUndefined();
   });
 });

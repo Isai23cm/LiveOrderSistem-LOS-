@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { AsyncPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Title } from '@angular/platform-browser';
@@ -12,6 +12,7 @@ import {
 } from './menu/menu-catalog.service';
 import { EstadoPedido, ItemPedido, Pedido } from './orders/orders.models';
 import { OrdersStore } from './orders/orders.store';
+import { supabaseErrorMessage } from './supabase/supabase-rest.service';
 
 type AppTheme = 'light' | 'dark';
 type PaymentMethodId = 'cash' | 'card' | 'nfc' | 'wallet';
@@ -138,15 +139,17 @@ export class App {
   ];
 
   protected readonly tipOptions: Array<number | 'Custom'> = [10, 15, 18, 20, 'Custom'];
+  protected readonly backendError = signal('');
+  protected paymentInProgress = false;
 
   protected get items(): MenuItem[] {
     return this.menuCatalog.items();
   }
 
-  protected activeCategory = 'Hamburguesas';
+  protected activeCategory = 'Todos';
   protected searchQuery = '';
   protected isModalOpen = false;
-  protected editingItemId: number | null = null;
+  protected editingItemId: string | null = null;
   protected draft: MenuItemDraft = this.createEmptyDraft();
   protected selectedPaymentMethod: PaymentMethodId = 'card';
   protected selectedTip: number | 'Custom' = 15;
@@ -221,7 +224,13 @@ export class App {
   ) {
     this.router.events
       .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
-      .subscribe((event) => this.updatePageTitle(event.urlAfterRedirects));
+      .subscribe((event) => {
+        this.updatePageTitle(event.urlAfterRedirects);
+        if (this.auth.isAuthenticated && ['/cocina', '/pedidos'].includes(event.urlAfterRedirects)) {
+          void this.ordersStore.load().catch((error: unknown) => this.showBackendError(error));
+        }
+      });
+    void this.menuCatalog.load().catch((error: unknown) => this.showBackendError(error));
   }
 
   protected get activeScreen(): 'menu' | 'checkout' | 'kds' {
@@ -270,11 +279,15 @@ export class App {
   }
 
   protected get canManageMenu(): boolean {
-    return this.auth.isAuthenticated;
+    return this.auth.currentRole === 'administrador';
   }
 
   protected get currentUserName(): string {
     return this.auth.currentUser?.name ?? 'Administrador';
+  }
+
+  protected get authSessionError(): string {
+    return this.auth.sessionError();
   }
 
   protected get currentUserInitials(): string {
@@ -354,8 +367,13 @@ export class App {
     this.showKitchenFilters = false;
   }
 
-  protected advanceKitchenOrder(order: KitchenOrder): void {
-    this.ordersStore.avanzarEstado(order.id);
+  protected async advanceKitchenOrder(order: KitchenOrder): Promise<void> {
+    try {
+      await this.ordersStore.avanzarEstado(order.id);
+      this.backendError.set('');
+    } catch (error) {
+      this.showBackendError(error);
+    }
   }
 
   protected setCategory(category: string): void {
@@ -392,8 +410,12 @@ export class App {
     void this.router.navigateByUrl(destination);
   }
 
-  protected logout(): void {
-    this.auth.logout();
+  protected async logout(): Promise<void> {
+    try {
+      await this.auth.logout();
+    } catch (error) {
+      this.showBackendError(error);
+    }
     this.activeScreen = 'menu';
     void this.router.navigateByUrl('/');
   }
@@ -484,21 +506,34 @@ export class App {
     window.print();
   }
 
-  protected processPayment(): void {
+  protected async processPayment(): Promise<void> {
     const pedido = this.selectedCheckoutOrder;
-    if (!pedido || !Number.isFinite(this.amountValue) || this.amountValue <= 0) {
+    if (
+      !pedido ||
+      !Number.isFinite(this.amountValue) ||
+      this.amountValue <= 0 ||
+      this.paymentInProgress
+    ) {
       return;
     }
 
     const amount = this.amountValue;
-    this.ordersStore.registrarPago(
-      pedido.id,
-      amount,
-      this.selectedPaymentMethodLabel,
-      this.currentUserName,
-    );
-    this.completedPaymentAmount = amount;
-    this.paymentComplete = true;
+    this.paymentInProgress = true;
+    try {
+      await this.ordersStore.registrarPago(
+        pedido.id,
+        amount,
+        this.selectedPaymentMethodLabel,
+        this.currentUserName,
+      );
+      this.backendError.set('');
+      this.completedPaymentAmount = amount;
+      this.paymentComplete = true;
+    } catch (error) {
+      this.showBackendError(error);
+    } finally {
+      this.paymentInProgress = false;
+    }
   }
 
   protected useTotalDue(): void {
@@ -508,12 +543,17 @@ export class App {
     this.paymentComplete = false;
   }
 
-  protected toggleAvailability(item: MenuItem): void {
+  protected async toggleAvailability(item: MenuItem): Promise<void> {
     if (!this.canManageMenu) {
       return;
     }
 
-    this.menuCatalog.toggleAvailability(item.id);
+    try {
+      await this.menuCatalog.toggleAvailability(item.id);
+      this.backendError.set('');
+    } catch (error) {
+      this.showBackendError(error);
+    }
   }
 
   protected openNewItem(): void {
@@ -546,7 +586,7 @@ export class App {
     this.isModalOpen = false;
   }
 
-  protected saveItem(): void {
+  protected async saveItem(): Promise<void> {
     if (!this.canManageMenu) {
       return;
     }
@@ -563,19 +603,30 @@ export class App {
       return;
     }
 
-    this.menuCatalog.save({ ...this.draft, name, description }, this.editingItemId);
+    try {
+      await this.menuCatalog.save({ ...this.draft, name, description }, this.editingItemId);
+      this.backendError.set('');
+    } catch (error) {
+      this.showBackendError(error);
+      return;
+    }
 
     this.activeCategory = 'Todos';
     this.closeModal();
   }
 
-  protected deleteItem(item: MenuItem): void {
+  protected async deleteItem(item: MenuItem): Promise<void> {
     if (!this.canManageMenu) {
       return;
     }
 
     if (window.confirm(`¿Eliminar "${item.name}" del menú?`)) {
-      this.menuCatalog.delete(item.id);
+      try {
+        await this.menuCatalog.delete(item.id);
+        this.backendError.set('');
+      } catch (error) {
+        this.showBackendError(error);
+      }
     }
   }
 
@@ -628,5 +679,9 @@ export class App {
       pagado: 'Pagado',
     };
     return nombres[estado];
+  }
+
+  private showBackendError(error: unknown): void {
+    this.backendError.set(supabaseErrorMessage(error));
   }
 }

@@ -5,6 +5,7 @@ import { MenuCatalogService, MenuItem } from '../menu/menu-catalog.service';
 import { EstadoPedido, ItemPedido, Pedido } from '../orders/orders.models';
 import { OrdersStore } from '../orders/orders.store';
 import { PersonalService } from '../personal/personal.service';
+import { supabaseErrorMessage } from '../supabase/supabase-rest.service';
 import { EstadoMesa, Mesa, Reservacion, ZonaMesa } from './mesas.models';
 import { MesasService } from './mesas.service';
 
@@ -37,7 +38,7 @@ export class Mesas {
     return mesa ? this.ordersStore.pedidoParaMesa(mesa.id) ?? null : null;
   });
   protected readonly pedidoModalAbierto = signal(false);
-  protected readonly itemsBorrador = signal<Record<number, {
+  protected readonly itemsBorrador = signal<Record<string, {
     cantidad: number;
     extras: string;
     sin: string;
@@ -45,6 +46,7 @@ export class Mesas {
   }>>({});
   protected readonly meseroIdSeleccionado = signal('');
   protected readonly mensajeGuardado = signal('');
+  protected readonly error = signal('');
   protected readonly busquedaReservacion = signal('');
   protected readonly reservacionSeleccionada = computed(() => {
     const mesa = this.mesaSeleccionada();
@@ -100,6 +102,10 @@ export class Mesas {
     }),
     notas: new FormControl('', { nonNullable: true }),
   });
+
+  constructor() {
+    void this.cargarDatos();
+  }
 
   protected seleccionarZona(zona: FiltroZona): void {
     this.filtroZona.set(zona);
@@ -177,7 +183,7 @@ export class Mesas {
     this.mensajeGuardado.set('');
   }
 
-  protected guardarReservacion(): void {
+  protected async guardarReservacion(): Promise<void> {
     const mesa = this.mesaSeleccionada();
     if (!mesa || this.reservacionForm.invalid) {
       this.reservacionForm.markAllAsTouched();
@@ -194,19 +200,29 @@ export class Mesas {
       fechaHora: datos.fechaHora,
       notas: datos.notas.trim(),
     };
-    this.mesasService.guardarReservacion(reservacion);
-    this.mensajeGuardado.set('Reservación guardada correctamente.');
+    try {
+      await this.mesasService.guardarReservacion(reservacion);
+      this.error.set('');
+      this.mensajeGuardado.set('Reservación guardada correctamente.');
+    } catch (error) {
+      this.mostrarError(error);
+    }
   }
 
-  protected asignarMesero(): void {
+  protected async asignarMesero(): Promise<void> {
     const mesa = this.mesaSeleccionada();
     const meseroId = this.meseroIdSeleccionado();
     if (!mesa || !meseroId || !this.meseros().some((mesero) => mesero.id === meseroId)) {
       return;
     }
 
-    this.mesasService.asignarMesero(mesa.id, meseroId);
-    this.mensajeGuardado.set('Mesero asignado correctamente.');
+    try {
+      await this.mesasService.asignarMesero(mesa.id, meseroId);
+      this.error.set('');
+      this.mensajeGuardado.set('Mesero asignado correctamente.');
+    } catch (error) {
+      this.mostrarError(error);
+    }
   }
 
   protected meseroAsignadoInactivo(mesa: Mesa): boolean {
@@ -219,36 +235,43 @@ export class Mesas {
     }
   }
 
-  protected cambiarEstado(): void {
+  protected async cambiarEstado(): Promise<void> {
     const mesa = this.mesaSeleccionada();
     if (mesa) {
-      this.mesasService.cambiarEstadoMesa(mesa.id);
+      try {
+        await this.mesasService.cambiarEstadoMesa(mesa.id);
+        this.error.set('');
+      } catch (error) {
+        this.mostrarError(error);
+      }
     }
   }
 
-  protected confirmarLlegada(): void {
+  protected async confirmarLlegada(): Promise<void> {
     const mesa = this.mesaSeleccionada();
     if (!mesa) {
       return;
     }
 
-    this.mesasService.confirmarLlegada(mesa.id);
-    this.mensajeGuardado.set('Llegada confirmada. La mesa está ocupada y lista para vincular un pedido.');
+    try {
+      await this.mesasService.confirmarLlegada(mesa.id);
+      this.error.set('');
+      this.mensajeGuardado.set('Llegada confirmada. La mesa está ocupada y lista para vincular un pedido.');
+    } catch (error) {
+      this.mostrarError(error);
+    }
   }
 
-  protected liberarMesa(): void {
+  protected async liberarMesa(): Promise<void> {
     const mesa = this.mesaSeleccionada();
     if (mesa) {
-      this.mesasService.liberarMesa(mesa.id);
-      this.seleccionarMesa({
-        ...mesa,
-        estado: 'disponible',
-        pedidoId: undefined,
-        meseroId: undefined,
-        horaReservacion: undefined,
-        minutosOcupada: undefined,
-      });
-      this.mensajeGuardado.set('La mesa quedó disponible.');
+      try {
+        await this.mesasService.liberarMesa(mesa.id);
+        this.error.set('');
+        this.mensajeGuardado.set('La mesa quedó disponible.');
+      } catch (error) {
+        this.mostrarError(error);
+      }
     }
   }
 
@@ -276,7 +299,7 @@ export class Mesas {
   }
 
   protected actualizarBorrador(
-    itemId: number,
+    itemId: string,
     campo: 'cantidad' | 'extras' | 'sin' | 'nota',
     event: Event,
   ): void {
@@ -304,7 +327,7 @@ export class Mesas {
     }));
   }
 
-  protected enviarACocina(): void {
+  protected async enviarACocina(): Promise<void> {
     const mesa = this.mesaSeleccionada();
     if (!mesa) {
       return;
@@ -334,9 +357,14 @@ export class Mesas {
       return;
     }
 
-    this.ordersStore.agregarItems(mesa, items);
-    this.pedidoModalAbierto.set(false);
-    this.mensajeGuardado.set('Pedido enviado a cocina.');
+    try {
+      await this.ordersStore.agregarItems(mesa, items);
+      this.pedidoModalAbierto.set(false);
+      this.error.set('');
+      this.mensajeGuardado.set('Pedido enviado a cocina.');
+    } catch (error) {
+      this.mostrarError(error);
+    }
   }
 
   protected cerrarPedidoModal(): void {
@@ -412,18 +440,27 @@ export class Mesas {
     return `${horaNumero % 12 || 12}:${minutos} ${horaNumero >= 12 ? 'PM' : 'AM'}`;
   }
 
-  protected estadoSiguiente(estado: EstadoMesa): string {
-    const nombres: Record<EstadoMesa, string> = {
-      disponible: 'ocupada',
-      ocupada: 'reservada',
-      reservada: 'disponible',
-    };
-    return nombres[estado];
-  }
-
   private fechaSugerida(): string {
     const fecha = new Date();
     fecha.setMinutes(fecha.getMinutes() - fecha.getTimezoneOffset());
     return fecha.toISOString().slice(0, 16);
+  }
+
+  private async cargarDatos(): Promise<void> {
+    try {
+      await Promise.all([
+        this.personalService.load(),
+        this.menuCatalog.load(),
+        this.mesasService.load(),
+        this.ordersStore.load(),
+      ]);
+    } catch (error) {
+      this.mostrarError(error);
+    }
+  }
+
+  private mostrarError(error: unknown): void {
+    this.error.set(supabaseErrorMessage(error));
+    this.mensajeGuardado.set('');
   }
 }

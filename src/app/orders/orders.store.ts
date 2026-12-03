@@ -1,29 +1,78 @@
 import { computed, inject, Injectable, Signal, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 import { PaymentRecord, PaymentsService } from '../payment-history/payments.service';
+import { AuthService } from '../login/auth.service';
 import { Mesa } from '../mesas/mesas.models';
 import { MesasService } from '../mesas/mesas.service';
+import { SupabaseRestService } from '../supabase/supabase-rest.service';
 import { EstadoPedido, ItemPedido, Pedido } from './orders.models';
+
+interface OrderRow {
+  id: string;
+  folio: string;
+  mesa_id: string | null;
+  mesero_id: string | null;
+  estado_pedido: 'abierto' | 'en_preparacion' | 'listo_para_cobrar' | 'pagado' | 'cancelado';
+  despachado: boolean;
+  created_at: string;
+}
+
+interface OrderItemRow {
+  id: string;
+  pedido_id: string;
+  nombre_platillo: string;
+  cantidad: number;
+  precio_unitario: number;
+  extras_notas: string | null;
+}
 
 @Injectable({ providedIn: 'root' })
 export class OrdersStore {
+  private readonly rest = inject(SupabaseRestService);
   private readonly mesasService = inject(MesasService);
   private readonly paymentsService = inject(PaymentsService);
-  private nextNumber = 1056;
-  private nextItemId = 1;
-  private readonly state = signal<Pedido[]>(this.createInitialOrders());
+  private readonly auth = inject(AuthService);
+  private readonly state = signal<Pedido[]>([]);
   private readonly selectedOrderId = signal<string | null>(null);
   readonly pedidos: Signal<Pedido[]> = this.state.asReadonly();
-  readonly pedidosActivos = computed(() => this.state().filter((pedido) => pedido.estado !== 'pagado'));
+  readonly pedidosActivos = computed(() =>
+    this.state().filter((pedido) => pedido.estado !== 'pagado'),
+  );
   readonly pedidosEnCocina = computed(() =>
     this.pedidosActivos().filter((pedido) => !pedido.despachado),
   );
   readonly pedidoSeleccionadoParaCobro = computed(() => {
-    const activos = this.pedidosActivos();
-    const seleccionado = this.selectedOrderId();
-    return seleccionado
-      ? activos.find((pedido) => pedido.id === seleccionado) ?? null
-      : activos[0] ?? null;
+    const active = this.pedidosActivos();
+    const selected = this.selectedOrderId();
+    return selected
+      ? active.find((pedido) => pedido.id === selected) ?? null
+      : active[0] ?? null;
   });
+
+  async load(): Promise<void> {
+    const [orders, orderItems, tables] = await Promise.all([
+      firstValueFrom(this.rest.select<OrderRow>('pedidos')),
+      firstValueFrom(this.rest.select<OrderItemRow>('pedido_items')),
+      firstValueFrom(this.rest.select<{ id: string; numero_mesa: string }>(
+        'mesas',
+        {},
+        'id,numero_mesa',
+      )),
+    ]);
+    const itemsByOrder = new Map<string, OrderItemRow[]>();
+    for (const item of orderItems) {
+      const current = itemsByOrder.get(item.pedido_id) ?? [];
+      current.push(item);
+      itemsByOrder.set(item.pedido_id, current);
+    }
+    const tableNames = new Map(tables.map((table) => [table.id, `Mesa ${table.numero_mesa}`]));
+    this.state.set(
+      orders
+        .filter((order) => order.estado_pedido !== 'cancelado')
+        .map((order) => this.fromRow(order, itemsByOrder.get(order.id) ?? [], tableNames)),
+    );
+  }
+
   seleccionarParaCobrar(pedidoId: string): void {
     if (!this.pedidosActivos().some((pedido) => pedido.id === pedidoId)) {
       throw new Error(`No se encontró el pedido activo "${pedidoId}".`);
@@ -31,85 +80,122 @@ export class OrdersStore {
     this.selectedOrderId.set(pedidoId);
   }
 
-  agregarItems(mesa: Mesa, nuevosItems: ItemPedido[]): Pedido {
+  async agregarItems(mesa: Mesa, nuevosItems: ItemPedido[]): Promise<Pedido> {
     if (!nuevosItems.length) {
       throw new RangeError('Agrega al menos un platillo antes de enviar el pedido.');
     }
     this.validateItems(nuevosItems);
 
-    const existente = this.pedidosActivos().find((pedido) => pedido.mesaId === mesa.id);
-    let actualizado: Pedido;
-
-    if (existente) {
-      actualizado = {
-        ...existente,
-        estado: 'pendiente',
-        despachado: false,
-        minutosTranscurridos: 0,
-        items: [...existente.items, ...nuevosItems.map((item) => this.cloneItem(item))],
-      };
-      this.state.update((pedidos) =>
-        pedidos.map((pedido) => (pedido.id === existente.id ? actualizado : pedido)),
-      );
-    } else {
-      const numero = this.nextNumber;
-      this.nextNumber += 1;
-      actualizado = {
-        id: `pedido-${numero}`,
-        numero,
-        folio: `#${numero}`,
-        mesaId: mesa.id,
-        mesaNombre: `Mesa ${mesa.numero.toString().padStart(2, '0')}`,
-        estado: 'pendiente',
-        items: nuevosItems.map((item) => this.cloneItem(item)),
-        minutosTranscurridos: 0,
-        despachado: false,
-        creadoEn: new Date().toISOString(),
-      };
-      this.state.update((pedidos) => [...pedidos, actualizado]);
+    const existing = this.pedidosActivos().find((pedido) => pedido.mesaId === mesa.id);
+    const payload = nuevosItems.map((item) => ({
+      nombre_platillo: item.nombre.trim(),
+      cantidad: item.cantidad,
+      precio_unitario: item.precio,
+      extras_notas: JSON.stringify({
+        extras: item.extras,
+        sin: item.sin,
+        nota: item.nota,
+      }),
+    }));
+    const rows = existing
+      ? await firstValueFrom(
+          this.rest.rpc<OrderRow[]>('add_items_to_order', {
+            p_pedido_id: existing.id,
+            p_items: payload,
+          }),
+        )
+      : await firstValueFrom(
+          this.rest.rpc<OrderRow[]>('create_order_with_items', {
+            p_mesa_id: mesa.id,
+            p_mesero_id: mesa.meseroId ?? this.auth.currentUser?.personalId ?? null,
+            p_items: payload,
+          }),
+        );
+    const orderRow = rows[0];
+    if (!orderRow) {
+      throw new Error('Supabase no devolvió el pedido creado.');
     }
-
-    this.mesasService.vincularPedido(mesa.id, actualizado.id);
-    return this.clonePedido(actualizado);
+    const items = await firstValueFrom(
+      this.rest.select<OrderItemRow>('pedido_items', { pedido_id: orderRow.id }),
+    );
+    const pedido = this.fromRow(orderRow, items, new Map([[mesa.id, `Mesa ${mesa.numero}`]]));
+    this.state.update((orders) => [
+      ...orders.filter((order) => order.id !== pedido.id),
+      pedido,
+    ]);
+    this.mesasService.pedidoVinculado(mesa.id, pedido.id);
+    return this.clonePedido(pedido);
   }
 
-  avanzarEstado(pedidoId: string): void {
+  async avanzarEstado(pedidoId: string): Promise<void> {
     const pedido = this.buscarActivo(pedidoId);
-
-    if (pedido.estado === 'listo') {
-      this.state.update((pedidos) =>
-        pedidos.map((item) =>
-          item.id === pedidoId ? { ...item, despachado: true } : item,
-        ),
-      );
-      return;
+    let estado: EstadoPedido = pedido.estado;
+    if (pedido.estado === 'pendiente') {
+      estado = 'en_preparacion';
+    } else if (pedido.estado === 'en_preparacion') {
+      estado = 'listo';
     }
-
-    const siguienteEstado = pedido.estado === 'pendiente' ? 'en_preparacion' : 'listo';
-    this.state.update((pedidos) =>
-      pedidos.map((item) =>
-        item.id === pedidoId
-          ? { ...item, estado: siguienteEstado, minutosTranscurridos: 0 }
-          : item,
-      ),
+    const despachado = pedido.estado === 'listo' ? true : pedido.despachado;
+    const estadoDb = estado === 'pendiente'
+      ? 'abierto'
+      : estado === 'en_preparacion'
+        ? 'en_preparacion'
+        : 'listo_para_cobrar';
+    const rows = await firstValueFrom(
+      this.rest.rpc<OrderRow[]>('set_order_state', {
+        p_pedido_id: pedidoId,
+        p_estado: estadoDb,
+        p_despachado: despachado,
+      }),
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new Error(`Supabase no devolvió el pedido "${pedidoId}" actualizado.`);
+    }
+    const updated = { ...pedido, estado, despachado, minutosTranscurridos: 0 };
+    this.state.update((orders) =>
+      orders.map((item) => (item.id === pedidoId ? updated : item)),
     );
   }
 
-  registrarPago(
+  async registrarPago(
     pedidoId: string,
     amount: number,
     method: string,
     cashier: string,
-  ): PaymentRecord {
+  ): Promise<PaymentRecord> {
     const pedido = this.buscarActivo(pedidoId);
-    const payment = this.paymentsService.register(amount, method, cashier, pedido.mesaNombre);
-
-    this.state.update((pedidos) =>
-      pedidos.map((item) =>
+    const subtotal = Math.round(
+      pedido.items.reduce((total, item) => total + item.cantidad * item.precio, 0) * 100,
+    ) / 100;
+    const tax = Math.round(subtotal * 0.16 * 100) / 100;
+    const tip = Math.round((amount - subtotal - tax) * 100) / 100;
+    if (tip < 0) {
+      throw new RangeError('El pago no puede ser menor al subtotal más impuestos.');
+    }
+    const user = this.auth.currentUser;
+    if (!user) {
+      throw new Error('Inicia sesión con una cuenta de personal para registrar el pago.');
+    }
+    const payment = await this.paymentsService.register(
+      pedido.id,
+      user.personalId,
+      cashier,
+      pedido.mesaNombre,
+      subtotal,
+      tax,
+      tip,
+      amount,
+      method,
+    );
+    this.state.update((orders) =>
+      orders.map((item) =>
         item.id === pedidoId ? { ...item, estado: 'pagado', despachado: true } : item,
       ),
     );
-    this.mesasService.liberarMesa(pedido.mesaId);
+    if (pedido.mesaId) {
+      this.mesasService.pedidoPagado(pedido.mesaId);
+    }
     return payment;
   }
 
@@ -140,116 +226,83 @@ export class OrdersStore {
     }
   }
 
-  private cloneItem(item: ItemPedido): ItemPedido {
+  private fromRow(
+    row: OrderRow,
+    itemRows: OrderItemRow[],
+    tableNames: ReadonlyMap<string, string>,
+  ): Pedido {
+    const estados: Record<OrderRow['estado_pedido'], EstadoPedido | null> = {
+      abierto: 'pendiente',
+      en_preparacion: 'en_preparacion',
+      listo_para_cobrar: 'listo',
+      pagado: 'pagado',
+      cancelado: null,
+    };
+    const estado = estados[row.estado_pedido];
+    if (!estado) {
+      throw new Error(`Estado de pedido no soportado: "${row.estado_pedido}".`);
+    }
+    const createdAt = row.created_at;
+    const folio = row.folio;
+    const number = Number(folio.match(/\d+/)?.[0] ?? 0);
     return {
-      ...item,
-      id: item.id || `item-${this.nextItemId++}`,
-      extras: [...item.extras],
-      sin: [...item.sin],
+      id: row.id,
+      numero: number,
+      folio,
+      mesaId: row.mesa_id ?? '',
+      mesaNombre: row.mesa_id ? tableNames.get(row.mesa_id) ?? 'Mesa' : 'A domicilio',
+      estado,
+      items: itemRows.map((item) => this.fromItemRow(item)),
+      minutosTranscurridos: Math.max(
+        0,
+        Math.floor((Date.now() - new Date(createdAt).getTime()) / 60_000),
+      ),
+      despachado: row.despachado,
+      creadoEn: createdAt,
+    };
+  }
+
+  private fromItemRow(row: OrderItemRow): ItemPedido {
+    let extras: string[] = [];
+    let sin: string[] = [];
+    let nota = row.extras_notas ?? '';
+    if (row.extras_notas) {
+      try {
+        const parsed: unknown = JSON.parse(row.extras_notas);
+        if (typeof parsed === 'object' && parsed !== null) {
+          if ('extras' in parsed && Array.isArray(parsed.extras)) {
+            extras = parsed.extras.filter((value): value is string => typeof value === 'string');
+          }
+          if ('sin' in parsed && Array.isArray(parsed.sin)) {
+            sin = parsed.sin.filter((value): value is string => typeof value === 'string');
+          }
+          if ('nota' in parsed && typeof parsed.nota === 'string') {
+            nota = parsed.nota;
+          }
+        }
+      } catch {
+        nota = row.extras_notas;
+      }
+    }
+    return {
+      id: row.id,
+      nombre: row.nombre_platillo,
+      cantidad: row.cantidad,
+      precio: Number(row.precio_unitario),
+      extras,
+      sin,
+      nota,
     };
   }
 
   private clonePedido(pedido: Pedido): Pedido {
-    return { ...pedido, items: pedido.items.map((item) => this.cloneItem(item)) };
-  }
-
-  private createInitialOrders(): Pedido[] {
-    const order = (
-      numero: number,
-      mesa: number,
-      estado: EstadoPedido,
-      minutosTranscurridos: number,
-      items: Omit<ItemPedido, 'id'>[],
-    ): Pedido => ({
-      id: `pedido-${numero}`,
-      numero,
-      folio: `#${numero}`,
-      mesaId: `mesa-${String(mesa).padStart(2, '0')}`,
-      mesaNombre: `Mesa ${String(mesa).padStart(2, '0')}`,
-      estado,
-      items: items.map((item) => ({
+    return {
+      ...pedido,
+      items: pedido.items.map((item) => ({
         ...item,
-        id: `item-${this.nextItemId++}`,
+        extras: [...item.extras],
+        sin: [...item.sin],
       })),
-      minutosTranscurridos,
-      despachado: false,
-      creadoEn: new Date().toISOString(),
-    });
-    const item = (
-      nombre: string,
-      cantidad: number,
-      precio: number,
-      options: Partial<Pick<ItemPedido, 'extras' | 'sin' | 'nota'>> = {},
-    ): Omit<ItemPedido, 'id'> => ({
-      nombre,
-      cantidad,
-      precio,
-      extras: options.extras ?? [],
-      sin: options.sin ?? [],
-      nota: options.nota ?? '',
-    });
-
-    return [
-      order(1048, 6, 'en_preparacion', 12, [
-        item('Hamburguesa clásica', 1, 14.5, { extras: ['Queso cheddar'], sin: ['cebolla'], nota: 'Término medio rojo' }),
-        item('Papas trufadas', 1, 16),
-        item('Té helado artesanal', 1, 4.5),
-        item('Pastel de chocolate', 1, 8),
-      ]),
-      order(1039, 3, 'listo', 8, [
-        item('Pizza margarita', 1, 14),
-        item('Ensalada de la casa', 1, 8),
-        item('Agua mineral', 1, 2.5),
-      ]),
-      order(1042, 11, 'en_preparacion', 5, [
-        item('Pasta al pesto', 1, 13),
-        item('Pan de ajo', 1, 5),
-        item('Café americano', 2, 3),
-      ]),
-      order(204, 4, 'pendiente', 12, [
-        item('Hamburguesa clásica', 1, 14.5, {
-          extras: ['Queso cheddar'],
-          sin: ['cebolla'],
-          nota: 'Término medio rojo',
-        }),
-        item('Papas trufadas', 1, 16),
-      ]),
-      order(205, 13, 'pendiente', 6, [
-        item('Hamburguesa doble con queso', 2, 12.99, { extras: ['Pepinillos extra'] }),
-        item('Té helado artesanal', 1, 4.5),
-      ]),
-      order(206, 2, 'pendiente', 3, [
-        item('Pizza margarita', 1, 14, { nota: 'Bien cocida' }),
-      ]),
-      order(207, 8, 'en_preparacion', 9, [
-        item('Hamburguesa BBQ con tocino', 1, 13.75, {
-          extras: ['Salsa BBQ extra'],
-          sin: ['pepinillos'],
-          nota: 'Bien cocida',
-        }),
-      ]),
-      order(208, 14, 'en_preparacion', 7, [
-        item('Hamburguesa de champiñones y queso suizo', 1, 12.25, {
-          extras: ['Queso suizo'],
-        }),
-        item('Papas trufadas', 1, 7.5, { sin: ['parmesano'] }),
-      ]),
-      order(209, 1, 'en_preparacion', 5, [
-        item('Hamburguesa clásica', 2, 14.5, { nota: 'Término medio' }),
-      ]),
-      order(210, 12, 'en_preparacion', 14, [
-        item('Hamburguesa doble con queso', 1, 12.99, {
-          sin: ['cebolla'],
-          nota: 'Sin centro rosado',
-        }),
-      ]),
-      order(211, 5, 'listo', 2, [
-        item('Hamburguesa clásica', 1, 14.5, { extras: ['Queso cheddar'] }),
-        item('Pastel de chocolate', 1, 8),
-      ]),
-      order(212, 10, 'listo', 4, [
-        item('Pizza margarita', 2, 14, { nota: 'Cortar antes de empacar' }),
-      ]),
-    ];
+    };
   }
 }

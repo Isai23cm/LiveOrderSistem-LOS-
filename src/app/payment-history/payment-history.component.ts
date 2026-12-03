@@ -1,7 +1,8 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { DatePipe, NgClass, NgFor } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PaymentRecord, PaymentsService } from './payments.service';
+import { supabaseErrorMessage } from '../supabase/supabase-rest.service';
 
 @Component({
   selector: 'app-payment-history',
@@ -17,8 +18,13 @@ export class PaymentHistoryComponent {
   endDate = '';
   currentPage = 1;
   readonly pageSize = 5;
+  readonly error = signal('');
 
-  constructor(private readonly paymentsService: PaymentsService) {}
+  constructor(private readonly paymentsService: PaymentsService) {
+    void this.paymentsService.load().catch((error: unknown) => {
+      this.error.set(supabaseErrorMessage(error));
+    });
+  }
 
   get payments(): PaymentRecord[] {
     return this.paymentsService.list();

@@ -6,6 +6,12 @@
   [class.customer-active]="isCustomerMenu"
   [attr.data-theme]="theme"
 >
+  @if (authSessionError) {
+    <p class="backend-error" role="alert">{{ authSessionError }}</p>
+  }
+  @if (backendError()) {
+    <p class="backend-error" role="alert">{{ backendError() }}</p>
+  }
   @if (!isCustomerMenu && !isWelcomeRoute) {
     <aside class="sidebar">
     <a class="brand" href="#" aria-label="Inicio de BistroOS">
@@ -244,7 +250,7 @@
             <div>
               <div class="eyebrow"><span class="eyebrow-dot"></span> COBRO DEL PEDIDO</div>
               <h1>Pago y liquidación</h1>
-              <p>Revisa el pedido y registra un pago de demostración.</p>
+              <p>Revisa el pedido y registra el pago en la base de datos.</p>
             </div>
             <div class="order-reference">
               <span class="order-reference-icon">
@@ -449,17 +455,17 @@
               @if (paymentComplete) {
                 <div class="payment-success" role="status">
                   <span>✓</span>
-                  <div><strong>Pago registrado (simulación)</strong><small>{{ formatCurrency(completedPaymentAmount) }} con {{ selectedPaymentMethodLabel }}</small></div>
+                  <div><strong>Pago registrado</strong><small>{{ formatCurrency(completedPaymentAmount) }} con {{ selectedPaymentMethodLabel }}</small></div>
                 </div>
               }
 
               <button
                 class="pay-button"
                 type="button"
-                [disabled]="!selectedCheckoutOrder || amountValue <= 0 || paymentComplete"
+                [disabled]="!selectedCheckoutOrder || amountValue <= 0 || paymentComplete || paymentInProgress"
                 (click)="processPayment()"
               >
-                <span>{{ paymentComplete ? 'Pago registrado' : 'Registrar pago ' + formatCurrency(amountValue) }}</span>
+                <span>{{ paymentInProgress ? 'Guardando...' : paymentComplete ? 'Pago registrado' : 'Registrar pago ' + formatCurrency(amountValue) }}</span>
                 @if (!paymentComplete) {
                   <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
                 } @else {
@@ -469,7 +475,7 @@
 
               <div class="terminal-footer">
                 <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg>
-                Modo de demostración: no se realizan cargos reales.
+                El pago se registra en Supabase; no se procesa un cargo bancario.
               </div>
             </section>
           </div>

@@ -15,6 +15,7 @@ export interface Mesa {
   horaReservacion?: string;
   meseroId?: string;
   pedidoId?: string;
+  ocupadaDesde?: string;
 }
 
 export interface Reservacion {

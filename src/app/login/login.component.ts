@@ -15,8 +15,9 @@ export class LoginComponent {
   email = '';
   password = '';
   passwordVisible = false;
-  showRecoveryMessage = false;
   errorMessage = '';
+  submitting = false;
+  recoveryMessage = '';
 
   constructor(
     private readonly auth: AuthService,
@@ -26,14 +27,28 @@ export class LoginComponent {
     pageTitle.setTitle('Iniciar sesión | BistroOS');
   }
 
-  submit(): void {
+  async submit(): Promise<void> {
     this.errorMessage = '';
+    this.submitting = true;
 
-    if (!this.auth.login(this.email, this.password)) {
-      this.errorMessage = 'Correo o contraseña incorrectos.';
-      return;
+    try {
+      await this.auth.login(this.email, this.password);
+      await this.router.navigateByUrl('/mesas');
+    } catch (error) {
+      this.errorMessage = this.auth.errorMessage(error);
+    } finally {
+      this.submitting = false;
     }
+  }
 
-    void this.router.navigateByUrl('/mesas');
+  async recoverPassword(): Promise<void> {
+    this.errorMessage = '';
+    this.recoveryMessage = '';
+    try {
+      await this.auth.recoverPassword(this.email);
+      this.recoveryMessage = 'Si el correo está registrado, recibirás instrucciones para restablecer la contraseña.';
+    } catch (error) {
+      this.errorMessage = this.auth.errorMessage(error);
+    }
   }
 }
