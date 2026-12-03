@@ -18,6 +18,10 @@ type AppTheme = 'light' | 'dark';
 type PaymentMethodId = 'cash' | 'card' | 'nfc' | 'wallet';
 type KitchenStatus = 'pending' | 'preparing' | 'ready';
 type KitchenFilter = 'all' | 'delayed' | 'dine-in' | 'delivery';
+type MenuSortMode = 'recent' | 'price-asc' | 'price-desc' | 'name-asc';
+
+const FALLBACK_DISH_IMAGE =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 260'%3E%3Crect width='400' height='260' fill='%23f4ede7'/%3E%3Ccircle cx='200' cy='130' r='58' fill='%23fff' stroke='%23e5b7a7' stroke-width='4'/%3E%3Cpath d='M180 108v44m14-44v44m14-44v44' stroke='%23fb7958' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E";
 
 interface KitchenOrder {
   id: string;
@@ -148,6 +152,15 @@ export class App {
 
   protected activeCategory = 'Todos';
   protected searchQuery = '';
+  protected menuSort: MenuSortMode = 'recent';
+  protected showSortMenu = false;
+  protected onlyAvailable = false;
+  protected readonly sortOptions: { id: MenuSortMode; label: string }[] = [
+    { id: 'recent', label: 'Recomendados' },
+    { id: 'price-asc', label: 'Precio: menor a mayor' },
+    { id: 'price-desc', label: 'Precio: mayor a menor' },
+    { id: 'name-asc', label: 'Nombre A–Z' },
+  ];
   protected isModalOpen = false;
   protected editingItemId: string | null = null;
   protected draft: MenuItemDraft = this.createEmptyDraft();
@@ -225,22 +238,27 @@ export class App {
     this.router.events
       .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
       .subscribe((event) => {
-        this.updatePageTitle(event.urlAfterRedirects);
-        if (this.auth.isAuthenticated && ['/cocina', '/pedidos'].includes(event.urlAfterRedirects)) {
+        const path = event.urlAfterRedirects.split('?')[0];
+        this.updatePageTitle(path);
+        if (this.auth.isAuthenticated && ['/cocina', '/pedidos'].includes(path)) {
           void this.ordersStore.load().catch((error: unknown) => this.showBackendError(error));
         }
       });
     void this.menuCatalog.load().catch((error: unknown) => this.showBackendError(error));
   }
 
+  private get currentPath(): string {
+    return this.router.url.split('?')[0];
+  }
+
   protected get activeScreen(): 'menu' | 'checkout' | 'kds' {
-    if (this.router.url === '/cocina') {
+    if (this.currentPath === '/cocina') {
       return 'kds';
     }
-    if (this.router.url === '/pedidos') {
+    if (this.currentPath === '/pedidos') {
       return 'checkout';
     }
-    if (this.router.url === '/menu') {
+    if (this.currentPath === '/menu') {
       return 'menu';
     }
     return this.selectedScreen;
@@ -251,31 +269,31 @@ export class App {
   }
 
   protected get isMesasRoute(): boolean {
-    return this.router.url === '/mesas';
+    return this.currentPath === '/mesas';
   }
 
   protected get isPersonalRoute(): boolean {
-    return this.router.url === '/personal';
+    return this.currentPath === '/personal';
   }
 
   protected get isPaymentHistoryRoute(): boolean {
-    return this.router.url === '/historial-pagos' || this.router.url === '/payment-history';
+    return this.currentPath === '/historial-pagos' || this.currentPath === '/payment-history';
   }
 
   protected get isLoginRoute(): boolean {
-    return this.router.url === '/login';
+    return this.currentPath === '/login';
   }
 
   protected get isWelcomeRoute(): boolean {
-    return this.router.url === '/';
+    return this.currentPath === '/';
   }
 
   protected get isMenuRoute(): boolean {
-    return this.router.url === '/menu';
+    return this.currentPath === '/menu';
   }
 
   protected get isCustomerMenu(): boolean {
-    return this.isMenuRoute && this.auth.currentRole === 'cliente';
+    return this.isMenuRoute && !this.auth.isAuthenticated;
   }
 
   protected get canManageMenu(): boolean {
@@ -302,17 +320,33 @@ export class App {
   protected get filteredItems(): MenuItem[] {
     const query = this.searchQuery.trim().toLowerCase();
 
-    return this.items.filter((item) => {
+    const filtered = this.items.filter((item) => {
       const matchesCategory =
         this.activeCategory === 'Todos' || item.category === this.activeCategory;
+      const matchesAvailability = !this.onlyAvailable || item.available;
       const matchesQuery =
         !query ||
         item.name.toLowerCase().includes(query) ||
         item.category.toLowerCase().includes(query) ||
         item.description.toLowerCase().includes(query);
 
-      return matchesCategory && matchesQuery;
+      return matchesCategory && matchesAvailability && matchesQuery;
     });
+
+    if (this.menuSort === 'price-asc') {
+      return [...filtered].sort((a, b) => a.price - b.price);
+    }
+    if (this.menuSort === 'price-desc') {
+      return [...filtered].sort((a, b) => b.price - a.price);
+    }
+    if (this.menuSort === 'name-asc') {
+      return [...filtered].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    }
+    return filtered;
+  }
+
+  protected get currentSortLabel(): string {
+    return this.sortOptions.find((opt) => opt.id === this.menuSort)?.label ?? 'Recomendados';
   }
 
   protected get availableCount(): number {
@@ -320,7 +354,14 @@ export class App {
   }
 
   protected get burgerCount(): number {
-    return this.items.filter((item) => item.category === 'Hamburguesas').length;
+    return this.categoryCount('Hamburguesas');
+  }
+
+  protected categoryCount(category: string): number {
+    if (category === 'Todos') {
+      return this.items.length;
+    }
+    return this.items.filter((item) => item.category === category).length;
   }
 
   protected ordersFor(status: KitchenStatus): KitchenOrder[] {
@@ -378,6 +419,38 @@ export class App {
 
   protected setCategory(category: string): void {
     this.activeCategory = category;
+  }
+
+  protected toggleSortMenu(): void {
+    this.showSortMenu = !this.showSortMenu;
+  }
+
+  protected setMenuSort(sort: MenuSortMode): void {
+    this.menuSort = sort;
+    this.showSortMenu = false;
+  }
+
+  protected toggleOnlyAvailable(): void {
+    this.onlyAvailable = !this.onlyAvailable;
+  }
+
+  protected clearMenuFilters(): void {
+    this.activeCategory = 'Todos';
+    this.searchQuery = '';
+    this.onlyAvailable = false;
+    this.menuSort = 'recent';
+    this.showSortMenu = false;
+  }
+
+  protected onMenuImageError(event: Event): void {
+    const target = event.target;
+    if (target instanceof HTMLImageElement && target.src !== FALLBACK_DISH_IMAGE) {
+      target.src = FALLBACK_DISH_IMAGE;
+    }
+  }
+
+  protected dishImageSrc(url: string): string {
+    return url.trim() || FALLBACK_DISH_IMAGE;
   }
 
   protected selectNavigation(label: string): void {

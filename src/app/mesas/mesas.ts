@@ -6,10 +6,14 @@ import { EstadoPedido, ItemPedido, Pedido } from '../orders/orders.models';
 import { OrdersStore } from '../orders/orders.store';
 import { PersonalService } from '../personal/personal.service';
 import { supabaseErrorMessage } from '../supabase/supabase-rest.service';
+import { MesasFirebaseSyncService } from './mesas-firebase-sync.service';
 import { EstadoMesa, Mesa, Reservacion, ZonaMesa } from './mesas.models';
 import { MesasService } from './mesas.service';
 
 type FiltroZona = 'todas' | ZonaMesa;
+
+const FALLBACK_DISH_IMAGE =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' fill='%23f4ede7'/%3E%3Ccircle cx='60' cy='60' r='26' fill='%23fff' stroke='%23e5b7a7' stroke-width='3'/%3E%3Cpath d='M52 48v24m8-24v24m8-24v24' stroke='%23fb7958' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E";
 
 @Component({
   selector: 'app-mesas',
@@ -21,6 +25,7 @@ export class Mesas {
   private readonly personalService = inject(PersonalService);
   private readonly menuCatalog = inject(MenuCatalogService);
   private readonly ordersStore = inject(OrdersStore);
+  private readonly firestoreSync = inject(MesasFirebaseSyncService);
   private readonly router = inject(Router);
 
   protected readonly mesas = this.mesasService.mesas;
@@ -38,12 +43,64 @@ export class Mesas {
     return mesa ? this.ordersStore.pedidoParaMesa(mesa.id) ?? null : null;
   });
   protected readonly pedidoModalAbierto = signal(false);
+  protected readonly pedidoBusqueda = signal('');
+  protected readonly pedidoCategoria = signal('Todos');
+  protected readonly enviandoPedido = signal(false);
+  protected readonly categoriasPedido = [
+    'Todos',
+    'Hamburguesas',
+    'Pizzas',
+    'Acompañamientos',
+    'Bebidas',
+    'Postres',
+  ] as const;
+  protected readonly quickExtras = ['Queso extra', 'Tocino', 'Aguacate', 'Aderezo aparte'];
+  protected readonly quickExclusions = ['Cebolla', 'Tomate', 'Pepinillos', 'Picante'];
   protected readonly itemsBorrador = signal<Record<string, {
     cantidad: number;
     extras: string;
     sin: string;
     nota: string;
   }>>({});
+  protected readonly catalogFiltrado = computed(() => {
+    const consulta = this.pedidoBusqueda().trim().toLocaleLowerCase('es-MX');
+    const categoria = this.pedidoCategoria();
+    return this.catalogItems()
+      .filter((item) => {
+        const matchCat = categoria === 'Todos' || item.category === categoria;
+        const matchQuery =
+          !consulta ||
+          item.name.toLocaleLowerCase('es-MX').includes(consulta) ||
+          item.description.toLocaleLowerCase('es-MX').includes(consulta);
+        return matchCat && matchQuery;
+      })
+      .sort((a, b) => Number(b.available) - Number(a.available));
+  });
+  protected readonly itemsSeleccionados = computed(() => {
+    const drafts = this.itemsBorrador();
+    return this.catalogItems().flatMap((item) => {
+      const draft = drafts[item.id];
+      if (!item.available || !draft || draft.cantidad < 1) {
+        return [];
+      }
+      return [
+        {
+          item,
+          cantidad: draft.cantidad,
+          extras: this.modificadores(draft.extras),
+          sin: this.modificadores(draft.sin),
+          nota: draft.nota.trim(),
+          subtotal: item.price * draft.cantidad,
+        },
+      ];
+    });
+  });
+  protected readonly cantidadBorrador = computed(() =>
+    this.itemsSeleccionados().reduce((sum, entry) => sum + entry.cantidad, 0),
+  );
+  protected readonly totalBorrador = computed(() =>
+    this.itemsSeleccionados().reduce((sum, entry) => sum + entry.subtotal, 0),
+  );
   protected readonly meseroIdSeleccionado = signal('');
   protected readonly mensajeGuardado = signal('');
   protected readonly error = signal('');
@@ -202,6 +259,12 @@ export class Mesas {
     };
     try {
       await this.mesasService.guardarReservacion(reservacion);
+      const mesaActualizada = this.mesas().find((item) => item.id === mesa.id) ?? mesa;
+      void this.firestoreSync.syncMesaEstado(mesaActualizada, {
+        meseroNombre: this.nombreMeseroMesa(mesaActualizada),
+        reservacion: this.mesasService.obtenerReservacion(mesa.id)(),
+        pedido: this.pedidoPara(mesaActualizada),
+      });
       this.error.set('');
       this.mensajeGuardado.set('Reservación guardada correctamente.');
     } catch (error) {
@@ -218,6 +281,12 @@ export class Mesas {
 
     try {
       await this.mesasService.asignarMesero(mesa.id, meseroId);
+      const mesaActualizada = this.mesas().find((item) => item.id === mesa.id) ?? mesa;
+      void this.firestoreSync.syncMesaEstado(mesaActualizada, {
+        meseroNombre: this.nombreMeseroMesa(mesaActualizada),
+        reservacion: this.mesasService.obtenerReservacion(mesa.id)(),
+        pedido: this.pedidoPara(mesaActualizada),
+      });
       this.error.set('');
       this.mensajeGuardado.set('Mesero asignado correctamente.');
     } catch (error) {
@@ -240,6 +309,11 @@ export class Mesas {
     if (mesa) {
       try {
         await this.mesasService.cambiarEstadoMesa(mesa.id);
+        const mesaActualizada = this.mesas().find((item) => item.id === mesa.id) ?? mesa;
+        void this.firestoreSync.syncMesaEstado(mesaActualizada, {
+          meseroNombre: this.nombreMeseroMesa(mesaActualizada),
+          pedido: this.pedidoPara(mesaActualizada),
+        });
         this.error.set('');
       } catch (error) {
         this.mostrarError(error);
@@ -255,6 +329,11 @@ export class Mesas {
 
     try {
       await this.mesasService.confirmarLlegada(mesa.id);
+      const mesaActualizada = this.mesas().find((item) => item.id === mesa.id) ?? mesa;
+      void this.firestoreSync.syncMesaEstado(mesaActualizada, {
+        meseroNombre: this.nombreMeseroMesa(mesaActualizada),
+        pedido: this.pedidoPara(mesaActualizada),
+      });
       this.error.set('');
       this.mensajeGuardado.set('Llegada confirmada. La mesa está ocupada y lista para vincular un pedido.');
     } catch (error) {
@@ -267,6 +346,8 @@ export class Mesas {
     if (mesa) {
       try {
         await this.mesasService.liberarMesa(mesa.id);
+        const mesaActualizada = this.mesas().find((item) => item.id === mesa.id) ?? mesa;
+        void this.firestoreSync.syncMesaEstado(mesaActualizada);
         this.error.set('');
         this.mensajeGuardado.set('La mesa quedó disponible.');
       } catch (error) {
@@ -282,7 +363,102 @@ export class Mesas {
     }
 
     this.itemsBorrador.set({});
+    this.pedidoBusqueda.set('');
+    this.pedidoCategoria.set('Todos');
+    this.meseroIdSeleccionado.set(mesa.meseroId ?? '');
     this.pedidoModalAbierto.set(true);
+  }
+
+  protected actualizarBusquedaPedido(event: Event): void {
+    if (event.target instanceof HTMLInputElement) {
+      this.pedidoBusqueda.set(event.target.value);
+    }
+  }
+
+  protected limpiarFiltrosPedido(): void {
+    this.pedidoBusqueda.set('');
+    this.pedidoCategoria.set('Todos');
+  }
+
+  protected cambiarCantidadBorrador(itemId: string, delta: number): void {
+    const actual = this.itemsBorrador()[itemId] ?? {
+      cantidad: 0,
+      extras: '',
+      sin: '',
+      nota: '',
+    };
+    const siguiente = Math.max(0, actual.cantidad + delta);
+    this.itemsBorrador.update((items) => ({
+      ...items,
+      [itemId]: { ...actual, cantidad: siguiente },
+    }));
+  }
+
+  protected limpiarItemBorrador(itemId: string): void {
+    this.itemsBorrador.update((items) => {
+      const next = { ...items };
+      delete next[itemId];
+      return next;
+    });
+  }
+
+  protected categoriaPedidoCount(categoria: string): number {
+    if (categoria === 'Todos') {
+      return this.catalogItems().length;
+    }
+    return this.catalogItems().filter((item) => item.category === categoria).length;
+  }
+
+  protected tieneModificadorRapido(
+    item: MenuItem,
+    campo: 'extras' | 'sin',
+    valor: string,
+  ): boolean {
+    const lista = this.modificadores(this.datosBorrador(item)[campo]).map((v) =>
+      v.toLocaleLowerCase('es-MX'),
+    );
+    return lista.includes(valor.toLocaleLowerCase('es-MX'));
+  }
+
+  protected toggleModificadorRapido(
+    itemId: string,
+    campo: 'extras' | 'sin',
+    valor: string,
+  ): void {
+    const actual = this.itemsBorrador()[itemId] ?? {
+      cantidad: 1,
+      extras: '',
+      sin: '',
+      nota: '',
+    };
+    const lista = this.modificadores(actual[campo]);
+    const existe = lista.some((v) => v.toLocaleLowerCase('es-MX') === valor.toLocaleLowerCase('es-MX'));
+    const nuevaLista = existe
+      ? lista.filter((v) => v.toLocaleLowerCase('es-MX') !== valor.toLocaleLowerCase('es-MX'))
+      : [...lista, valor];
+
+    this.itemsBorrador.update((items) => ({
+      ...items,
+      [itemId]: { ...actual, [campo]: nuevaLista.join(', ') },
+    }));
+  }
+
+  protected nombreMeseroMesa(mesa: Mesa): string | null {
+    if (!mesa.meseroId) {
+      return null;
+    }
+    return this.personalService.meseros().find((m) => m.id === mesa.meseroId)?.nombre ?? null;
+  }
+
+  protected dishImageSrc(url: string): string {
+    return url.trim() || FALLBACK_DISH_IMAGE;
+  }
+
+  protected onMenuImageError(event: Event): void {
+    const target = event.target;
+    if (target instanceof HTMLImageElement && target.src !== FALLBACK_DISH_IMAGE) {
+      target.src = FALLBACK_DISH_IMAGE;
+    }
   }
 
   protected pedidoPara(mesa: Mesa): Pedido | undefined {
@@ -329,41 +505,57 @@ export class Mesas {
 
   protected async enviarACocina(): Promise<void> {
     const mesa = this.mesaSeleccionada();
-    if (!mesa) {
+    if (!mesa || this.enviandoPedido()) {
       return;
     }
 
-    const items: ItemPedido[] = this.catalogItems()
-      .filter((item) => item.available)
-      .flatMap((item) => {
-        const draft = this.datosBorrador(item);
-        if (draft.cantidad < 1) {
-          return [];
-        }
-
-        return [{
-          id: '',
-          nombre: item.name,
-          cantidad: draft.cantidad,
-          precio: item.price,
-          extras: this.modificadores(draft.extras),
-          sin: this.modificadores(draft.sin),
-          nota: draft.nota.trim(),
-        }];
-      });
+    const items: ItemPedido[] = this.itemsSeleccionados().map((entry) => ({
+      id: '',
+      nombre: entry.item.name,
+      cantidad: entry.cantidad,
+      precio: entry.item.price,
+      extras: entry.extras,
+      sin: entry.sin,
+      nota: entry.nota,
+    }));
 
     if (!items.length) {
       this.mensajeGuardado.set('Selecciona al menos un platillo disponible.');
       return;
     }
 
+    this.enviandoPedido.set(true);
     try {
-      await this.ordersStore.agregarItems(mesa, items);
+      const meseroId = this.meseroIdSeleccionado();
+      if (
+        meseroId &&
+        meseroId !== mesa.meseroId &&
+        this.meseros().some((mesero) => mesero.id === meseroId)
+      ) {
+        await this.mesasService.asignarMesero(mesa.id, meseroId);
+      }
+
+      const mesaParaPedido = this.mesas().find((item) => item.id === mesa.id) ?? mesa;
+      const pedido = await this.ordersStore.agregarItems(mesaParaPedido, items);
+      const mesaActualizada = this.mesas().find((item) => item.id === mesa.id) ?? mesaParaPedido;
+      const meseroNombre = this.nombreMeseroMesa(mesaActualizada);
+      const synced = await this.firestoreSync.syncPedidoEnFirestore(
+        mesaActualizada,
+        pedido,
+        meseroNombre,
+      );
+
       this.pedidoModalAbierto.set(false);
       this.error.set('');
-      this.mensajeGuardado.set('Pedido enviado a cocina.');
+      this.mensajeGuardado.set(
+        synced
+          ? `Pedido ${pedido.folio} enviado a cocina y sincronizado en vivo.`
+          : `Pedido ${pedido.folio} guardado en Supabase y enviado a cocina.`,
+      );
     } catch (error) {
       this.mostrarError(error);
+    } finally {
+      this.enviandoPedido.set(false);
     }
   }
 

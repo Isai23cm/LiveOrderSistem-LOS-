@@ -101,4 +101,88 @@ describe('App', () => {
     expect(localStorage.getItem('bistroos-theme')).toBe('dark');
     expect(host.querySelector('.app-shell')?.getAttribute('data-theme')).toBe('dark');
   });
+
+  it('renders read-only customer menu with sorting and availability filter when unauthenticated', async () => {
+    const customerItems = signal([
+      {
+        id: 'pizza-1',
+        name: 'Pizza margarita',
+        description: 'Tomate, mozzarella y albahaca.',
+        price: 150,
+        category: 'Pizzas' as const,
+        image: '',
+        available: true,
+      },
+      {
+        id: 'agua-1',
+        name: 'Agua fresca',
+        description: 'Horchata artesanal.',
+        price: 45,
+        category: 'Bebidas' as const,
+        image: '',
+        available: false,
+      },
+    ]);
+
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        provideRouter([{ path: 'menu', component: TestRoute }]),
+        {
+          provide: AuthService,
+          useValue: {
+            currentUser: null,
+            get isAuthenticated() {
+              return false;
+            },
+            get currentRole() {
+              return null;
+            },
+            sessionError: () => '',
+            logout: vi.fn(),
+          },
+        },
+        {
+          provide: MenuCatalogService,
+          useValue: {
+            items: customerItems.asReadonly(),
+            load: vi.fn().mockResolvedValue(undefined),
+            toggleAvailability: vi.fn(),
+            save: vi.fn(),
+            delete: vi.fn(),
+          },
+        },
+        {
+          provide: OrdersStore,
+          useValue: {
+            pedidosEnCocina: () => [],
+            pedidoSeleccionadoParaCobro: () => null,
+            pedidosActivos: () => [],
+            avanzarEstado: vi.fn(),
+            registrarPago: vi.fn(),
+            seleccionarParaCobrar: vi.fn(),
+          },
+        },
+      ],
+    }).compileComponents();
+
+    await TestBed.inject(Router).navigateByUrl('/menu');
+    const customerFixture = TestBed.createComponent(App);
+    customerFixture.detectChanges();
+    await customerFixture.whenStable();
+
+    const host = customerFixture.nativeElement as HTMLElement;
+    expect(host.querySelector('.app-shell')?.classList.contains('customer-active')).toBe(true);
+    expect(host.querySelector('.sidebar')).toBeFalsy();
+    expect(host.querySelector('.customer-cart-button')).toBeFalsy();
+    expect(host.querySelector('.customer-add-button')).toBeFalsy();
+    expect(host.querySelectorAll('.product-card').length).toBe(2);
+
+    // Filter only available dishes
+    host.querySelector<HTMLButtonElement>('.available-filter-chip')?.click();
+    customerFixture.detectChanges();
+    expect(host.querySelectorAll('.product-card').length).toBe(1);
+    expect(host.querySelector('.product-card h3')?.textContent).toContain('Pizza margarita');
+  });
 });

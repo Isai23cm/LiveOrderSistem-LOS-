@@ -277,13 +277,35 @@
           @if (pedidoSeleccionado(); as pedido) {
             <div class="order-card">
               <div class="order-top">
-                <strong>{{ pedido.folio }}</strong>
-                <span>{{ pedido.despachado ? 'Despachado' : estadoPedidoVisible(pedido.estado) }}</span>
+                <div>
+                  <strong>{{ pedido.folio }}</strong>
+                  <small class="order-elapsed">hace {{ pedido.minutosTranscurridos }} min</small>
+                </div>
+                <span class="order-status-pill" [class]="'order-status-pill status-' + pedido.estado">
+                  {{ pedido.despachado ? 'Despachado' : estadoPedidoVisible(pedido.estado) }}
+                </span>
               </div>
-              <p>{{ resumenPedido(pedido) }}</p>
+              <ul class="order-items-breakdown">
+                @for (item of pedido.items; track $index) {
+                  <li>
+                    <div class="order-item-line">
+                      <span class="order-item-qty">{{ item.cantidad }}×</span>
+                      <span class="order-item-name">{{ item.nombre }}</span>
+                      <strong class="order-item-price">{{ formatoMoneda(item.precio * item.cantidad) }}</strong>
+                    </div>
+                    @if (item.extras.length || item.sin.length || item.nota) {
+                      <small class="order-item-meta">
+                        @if (item.extras.length) { + {{ item.extras.join(', ') }} }
+                        @if (item.sin.length) { · Sin {{ item.sin.join(', ') }} }
+                        @if (item.nota) { · {{ item.nota }} }
+                      </small>
+                    }
+                  </li>
+                }
+              </ul>
               <div class="order-total">
-                <span>Total</span
-                ><strong>{{ formatoMoneda(totalPedido(pedido)) }}</strong>
+                <span>Total ({{ pedido.items.length }} {{ pedido.items.length === 1 ? 'renglón' : 'renglones' }})</span>
+                <strong>{{ formatoMoneda(totalPedido(pedido)) }}</strong>
               </div>
               <div class="order-actions">
                 <button class="secondary-button" type="button" (click)="abrirPedido()">
@@ -338,7 +360,7 @@
       }
     </aside>
 
-    @if (pedidoModalAbierto()) {
+    @if (pedidoModalAbierto() && mesaSeleccionada(); as mesaModal) {
       <div class="order-modal-backdrop" (click)="cerrarPedidoModal()">
         <section
           class="order-modal"
@@ -351,49 +373,271 @@
             <div>
               <span class="detail-kicker">PEDIDO DE MESA</span>
               <h2 id="order-modal-title">
-                {{ pedidoSeleccionado() ? 'Agregar platillos' : 'Tomar pedido' }}
+                {{ pedidoSeleccionado() ? 'Agregar platillos' : 'Tomar pedido' }} · Mesa
+                {{ mesaModal.numero.toString().padStart(2, '0') }}
               </h2>
-              <p>{{ mesaSeleccionada()?.numero ? 'Mesa ' + mesaSeleccionada()?.numero : '' }}</p>
+              <p>
+                {{ nombreZona(mesaModal.zona) }} · {{ mesaModal.capacidad }} personas
+                @if (pedidoSeleccionado(); as activo) {
+                  · Folio {{ activo.folio }}
+                }
+              </p>
             </div>
-            <button type="button" class="modal-close" aria-label="Cerrar" (click)="cerrarPedidoModal()">×</button>
+            <div class="order-modal-heading-right">
+              @if (meseros().length) {
+                <label class="order-waiter-select">
+                  <span>Mesero</span>
+                  <select
+                    aria-label="Mesero del pedido"
+                    [value]="meseroIdSeleccionado()"
+                    (change)="seleccionarMesero($event)"
+                  >
+                    <option value="">Sin asignar</option>
+                    @for (mesero of meseros(); track mesero.id) {
+                      <option [value]="mesero.id" [selected]="mesero.id === meseroIdSeleccionado()">
+                        {{ mesero.nombre }}
+                      </option>
+                    }
+                  </select>
+                </label>
+              }
+              <button type="button" class="modal-close" aria-label="Cerrar" (click)="cerrarPedidoModal()">×</button>
+            </div>
           </header>
-          <div class="order-menu-list">
-            @for (item of catalogItems(); track item.id) {
-              <article class="order-menu-item" [class.item-unavailable]="!item.available">
-                <div class="order-menu-item-heading">
-                  <div>
-                    <strong>{{ item.name }}</strong>
-                    <span>{{ item.category }} · {{ formatoMoneda(item.price) }}</span>
-                  </div>
-                  @if (!item.available) {
-                    <small>Agotado</small>
-                  } @else {
-                    <label class="quantity-control">
-                      <span>Cantidad</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        [value]="datosBorrador(item).cantidad"
-                        (input)="actualizarBorrador(item.id, 'cantidad', $event)"
-                        [attr.aria-label]="'Cantidad de ' + item.name"
-                      />
-                    </label>
+
+          <div class="order-modal-body">
+            <div class="order-catalog-column">
+              <div class="order-catalog-controls">
+                <label class="order-search-field">
+                  <input
+                    type="search"
+                    placeholder="Buscar platillo..."
+                    aria-label="Buscar platillo para el pedido"
+                    [value]="pedidoBusqueda()"
+                    (input)="actualizarBusquedaPedido($event)"
+                  />
+                  @if (pedidoBusqueda()) {
+                    <button type="button" aria-label="Limpiar búsqueda" (click)="limpiarFiltrosPedido()">×</button>
+                  }
+                </label>
+                <div class="order-category-tabs" role="tablist" aria-label="Categorías del menú">
+                  @for (cat of categoriasPedido; track cat) {
+                    <button
+                      type="button"
+                      role="tab"
+                      [class.selected]="pedidoCategoria() === cat"
+                      [attr.aria-selected]="pedidoCategoria() === cat"
+                      (click)="pedidoCategoria.set(cat)"
+                    >
+                      {{ cat }}
+                      @if (categoriaPedidoCount(cat) > 0) {
+                        <span class="order-cat-count">{{ categoriaPedidoCount(cat) }}</span>
+                      }
+                    </button>
                   }
                 </div>
-                @if (item.available && datosBorrador(item).cantidad > 0) {
-                  <div class="order-item-modifiers">
-                    <label><span>Extras (separados por coma)</span><input [value]="datosBorrador(item).extras" (input)="actualizarBorrador(item.id, 'extras', $event)" /></label>
-                    <label><span>Sin (separados por coma)</span><input [value]="datosBorrador(item).sin" (input)="actualizarBorrador(item.id, 'sin', $event)" /></label>
-                    <label class="item-note-field"><span>Nota</span><textarea rows="2" [value]="datosBorrador(item).nota" (input)="actualizarBorrador(item.id, 'nota', $event)"></textarea></label>
+              </div>
+
+              <div class="order-menu-list">
+                @for (item of catalogFiltrado(); track item.id) {
+                  <article
+                    class="order-menu-item"
+                    [class.item-unavailable]="!item.available"
+                    [class.item-selected]="datosBorrador(item).cantidad > 0"
+                  >
+                    <div class="order-menu-item-heading">
+                      <div class="order-menu-item-main">
+                        <img
+                          class="order-item-thumb"
+                          [src]="dishImageSrc(item.image)"
+                          [alt]="item.name"
+                          (error)="onMenuImageError($event)"
+                        />
+                        <div>
+                          <strong>{{ item.name }}</strong>
+                          <span>{{ item.category }} · {{ formatoMoneda(item.price) }}</span>
+                        </div>
+                      </div>
+                      @if (!item.available) {
+                        <small>Agotado</small>
+                      } @else if (datosBorrador(item).cantidad === 0) {
+                        <button
+                          type="button"
+                          class="order-add-btn"
+                          [attr.aria-label]="'Sumar ' + item.name"
+                          (click)="cambiarCantidadBorrador(item.id, 1)"
+                        >
+                          + Agregar
+                        </button>
+                      } @else {
+                        <div class="order-qty-group">
+                          <div class="order-stepper">
+                            <button
+                              type="button"
+                              aria-label="Restar {{ item.name }}"
+                              (click)="cambiarCantidadBorrador(item.id, -1)"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              [value]="datosBorrador(item).cantidad"
+                              (input)="actualizarBorrador(item.id, 'cantidad', $event)"
+                              [attr.aria-label]="'Cantidad de ' + item.name"
+                            />
+                            <button
+                              type="button"
+                              aria-label="Sumar {{ item.name }}"
+                              (click)="cambiarCantidadBorrador(item.id, 1)"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      }
+                    </div>
+                    @if (item.available && datosBorrador(item).cantidad > 0) {
+                      <div class="order-quick-chips">
+                        <div class="quick-chip-group">
+                          <span>Extras rápidos:</span>
+                          @for (extra of quickExtras; track extra) {
+                            <button
+                              type="button"
+                              class="quick-chip"
+                              [class.active]="tieneModificadorRapido(item, 'extras', extra)"
+                              (click)="toggleModificadorRapido(item.id, 'extras', extra)"
+                            >
+                              + {{ extra }}
+                            </button>
+                          }
+                        </div>
+                        <div class="quick-chip-group">
+                          <span>Quitar:</span>
+                          @for (sinItem of quickExclusions; track sinItem) {
+                            <button
+                              type="button"
+                              class="quick-chip chip-exclusion"
+                              [class.active]="tieneModificadorRapido(item, 'sin', sinItem)"
+                              (click)="toggleModificadorRapido(item.id, 'sin', sinItem)"
+                            >
+                              Sin {{ sinItem }}
+                            </button>
+                          }
+                        </div>
+                      </div>
+                      <div class="order-item-modifiers">
+                        <label>
+                          <span>Extras (separados por coma)</span>
+                          <input
+                            placeholder="Ej. Queso extra, tocino"
+                            [value]="datosBorrador(item).extras"
+                            (input)="actualizarBorrador(item.id, 'extras', $event)"
+                          />
+                        </label>
+                        <label>
+                          <span>Sin (separados por coma)</span>
+                          <input
+                            placeholder="Ej. Cebolla, picante"
+                            [value]="datosBorrador(item).sin"
+                            (input)="actualizarBorrador(item.id, 'sin', $event)"
+                          />
+                        </label>
+                        <label class="item-note-field">
+                          <span>Nota para cocina</span>
+                          <textarea
+                            rows="2"
+                            placeholder="Término, presentación o alergias..."
+                            [value]="datosBorrador(item).nota"
+                            (input)="actualizarBorrador(item.id, 'nota', $event)"
+                          ></textarea>
+                        </label>
+                      </div>
+                    }
+                  </article>
+                } @empty {
+                  <div class="order-menu-empty">
+                    <strong>No hay platillos coincidentes</strong>
+                    <button class="secondary-button" type="button" (click)="limpiarFiltrosPedido()">
+                      Ver todo el menú
+                    </button>
                   </div>
                 }
-              </article>
-            }
+              </div>
+            </div>
+
+            <aside class="order-summary-column" aria-label="Resumen de la comanda">
+              <div class="order-summary-header">
+                <h3>Comanda de mesa</h3>
+                <span>{{ cantidadBorrador() }} {{ cantidadBorrador() === 1 ? 'nuevo' : 'nuevos' }}</span>
+              </div>
+
+              @if (pedidoSeleccionado(); as activo) {
+                <div class="order-existing-summary">
+                  <small>Ya en mesa ({{ activo.folio }})</small>
+                  <p>{{ resumenPedido(activo) }}</p>
+                </div>
+              }
+
+              <div class="order-summary-list">
+                @for (entry of itemsSeleccionados(); track entry.item.id) {
+                  <div class="order-summary-line">
+                    <div>
+                      <strong>{{ entry.cantidad }}× {{ entry.item.name }}</strong>
+                      @if (entry.extras.length || entry.sin.length || entry.nota) {
+                        <small>
+                          @if (entry.extras.length) { + {{ entry.extras.join(', ') }} }
+                          @if (entry.sin.length) { · Sin {{ entry.sin.join(', ') }} }
+                          @if (entry.nota) { · {{ entry.nota }} }
+                        </small>
+                      }
+                      <span>{{ formatoMoneda(entry.subtotal) }}</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="summary-remove"
+                      [attr.aria-label]="'Quitar ' + entry.item.name"
+                      (click)="limpiarItemBorrador(entry.item.id)"
+                    >
+                      ×
+                    </button>
+                  </div>
+                } @empty {
+                  <div class="order-summary-empty">
+                    <p>Selecciona platillos del menú para armar el pedido de la mesa.</p>
+                  </div>
+                }
+              </div>
+
+              <div class="order-summary-totals">
+                <div>
+                  <span>Nuevos por enviar</span>
+                  <strong>{{ formatoMoneda(totalBorrador()) }}</strong>
+                </div>
+                @if (pedidoSeleccionado(); as activo) {
+                  <div class="summary-grand-total">
+                    <span>Total acumulado mesa</span>
+                    <strong>{{ formatoMoneda(totalPedido(activo) + totalBorrador()) }}</strong>
+                  </div>
+                }
+              </div>
+            </aside>
           </div>
+
           <footer class="order-modal-actions">
-            <button class="secondary-button" type="button" (click)="cerrarPedidoModal()">Cancelar</button>
-            <button class="primary-button" type="button" (click)="enviarACocina()">Enviar a cocina</button>
+            <span class="order-db-hint">Guarda en Supabase (SQL) y sincroniza cocina en vivo (Firestore)</span>
+            <div class="order-modal-action-buttons">
+              <button class="secondary-button" type="button" (click)="cerrarPedidoModal()">Cancelar</button>
+              <button
+                class="primary-button"
+                type="button"
+                [disabled]="itemsSeleccionados().length === 0 || enviandoPedido()"
+                (click)="enviarACocina()"
+              >
+                {{ enviandoPedido() ? 'Enviando...' : 'Enviar a cocina' }}
+              </button>
+            </div>
           </footer>
         </section>
       </div>

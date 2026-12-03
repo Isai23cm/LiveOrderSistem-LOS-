@@ -4008,3 +4008,114 @@ app-root {
   background: #f8f9fa;
   cursor: not-allowed;
 }
+
+
+.customer-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.available-filter-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  color: #6c7688;
+  border: 1px solid #e6e9ef;
+  border-radius: 999px;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.available-filter-chip .chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9aa3b2;
+}
+
+.available-filter-chip.active {
+  color: #256f4f;
+  border-color: #9ed7ba;
+  background: #eefaf4;
+}
+
+.available-filter-chip.active .chip-dot {
+  background: #3eb57f;
+}
+
+.sort-menu-wrap {
+  position: relative;
+}
+
+.sort-menu {
+  position: absolute;
+  z-index: 12;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  min-width: 185px;
+  padding: 5px;
+  border: 1px solid #e6e9ef;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 12px 26px #17203318;
+}
+
+.sort-menu button {
+  padding: 7px 10px;
+  color: #465265;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  text-align: left;
+}
+
+.sort-menu button:hover,
+.sort-menu button.selected {
+  color: #d96648;
+  background: #fff4f0;
+  font-weight: 650;
+}
+
+.product-card.card-unavailable {
+  opacity: 0.78;
+}
+
+.app-shell[data-theme="dark"] .available-filter-chip,
+.app-shell[data-theme="dark"] .sort-menu {
+  color: #d6e0ea;
+  border-color: #2f3e4e;
+  background: #17212c;
+}
+
+.app-shell[data-theme="dark"] .available-filter-chip.active {
+  color: #9ce0b9;
+  border-color: #4b9d73;
+  background: #1d382d;
+}
+
+.app-shell[data-theme="dark"] .sort-menu button {
+  color: #e7edf4;
+}
+
+.app-shell[data-theme="dark"] .sort-menu button:hover,
+.app-shell[data-theme="dark"] .sort-menu button.selected {
+  color: #ffb19b;
+  background: #352320;
+}
+
+@media (max-width: 650px) {
+  .customer-header-actions {
+    gap: 6px;
+  }
+}

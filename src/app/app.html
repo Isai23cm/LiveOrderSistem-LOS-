@@ -109,7 +109,7 @@
   <main class="main-content">
     @if (isCustomerMenu) {
       <header class="customer-header">
-        <a class="customer-brand" routerLink="/menu" aria-label="BistroOS, menú">
+        <a class="customer-brand" routerLink="/" aria-label="BistroOS, inicio">
           <span class="customer-brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none">
               <path d="M7 3v7M4.5 3v4.5A2.5 2.5 0 0 0 7 10a2.5 2.5 0 0 0 2.5-2.5V3M7 10v11M16 3v18m0-18c2.2 2.1 3.2 4.7 3.2 7.2H16" />
@@ -127,7 +127,23 @@
             [(ngModel)]="searchQuery"
           />
         </label>
-        <a class="staff-access" routerLink="/login">Acceso personal</a>
+        <div class="customer-header-actions">
+          <button
+            class="icon-button theme-toggle"
+            type="button"
+            [attr.aria-label]="theme === 'dark' ? 'Activar modo claro' : 'Activar modo oscuro'"
+            [attr.aria-pressed]="theme === 'dark'"
+            [title]="theme === 'dark' ? 'Activar modo claro' : 'Activar modo oscuro'"
+            (click)="toggleTheme()"
+          >
+            @if (theme === 'dark') {
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></svg>
+            } @else {
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.6 8.6 0 1 0 20.5 14.2Z" /></svg>
+            }
+          </button>
+          <a class="staff-access" routerLink="/login">Acceso personal</a>
+        </div>
       </header>
     }
 
@@ -647,12 +663,22 @@
                 (click)="setCategory(category)"
               >
                 {{ category }}
-                @if (category === 'Hamburguesas') {
-                  <span class="tab-count">{{ burgerCount }}</span>
+                @if (categoryCount(category) > 0) {
+                  <span class="tab-count">{{ categoryCount(category) }}</span>
                 }
               </button>
             }
           </div>
+          <button
+            class="available-filter-chip"
+            [class.active]="onlyAvailable"
+            [attr.aria-pressed]="onlyAvailable"
+            type="button"
+            (click)="toggleOnlyAvailable()"
+          >
+            <span class="chip-dot"></span>
+            Solo disponibles
+          </button>
         </div>
 
         <div class="results-heading">
@@ -660,19 +686,48 @@
             <h2>{{ activeCategory === 'Todos' ? 'Todos los platillos' : activeCategory }}</h2>
             <span>{{ filteredItems.length }} {{ filteredItems.length === 1 ? 'platillo' : 'platillos' }}</span>
           </div>
-          <button class="sort-button" type="button" aria-label="Ordenar platillos del menú">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M7 12h10m-7 5h4" /></svg>
-            <span>Actualizados recientemente</span>
-            <svg class="sort-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-          </button>
+          <div class="sort-menu-wrap">
+            <button
+              class="sort-button"
+              type="button"
+              aria-label="Ordenar platillos del menú"
+              [attr.aria-expanded]="showSortMenu"
+              (click)="toggleSortMenu()"
+            >
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M7 12h10m-7 5h4" /></svg>
+              <span>{{ currentSortLabel }}</span>
+              <svg class="sort-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+            </button>
+            @if (showSortMenu) {
+              <div class="sort-menu" role="menu" aria-label="Opciones de ordenamiento">
+                @for (option of sortOptions; track option.id) {
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    [class.selected]="menuSort === option.id"
+                    [attr.aria-checked]="menuSort === option.id"
+                    (click)="setMenuSort(option.id)"
+                  >{{ option.label }}</button>
+                }
+              </div>
+            }
+          </div>
         </div>
 
         @if (filteredItems.length > 0) {
           <div class="product-grid">
             @for (item of filteredItems; track item.id) {
-              <article class="product-card">
+              <article
+                class="product-card"
+                [class.card-unavailable]="!item.available"
+              >
                 <div class="product-image-wrap">
-                  <img [src]="item.image" [alt]="item.name" class="product-image" />
+                  <img
+                    [src]="dishImageSrc(item.image)"
+                    [alt]="item.name"
+                    class="product-image"
+                    (error)="onMenuImageError($event)"
+                  />
                   <span class="image-category">{{ item.category }}</span>
                   @if (canManageMenu) {
                     <button
@@ -692,7 +747,7 @@
                 <div class="product-details">
                   <div class="product-title-row">
                     <h3>{{ item.name }}</h3>
-                    <span class="product-price">${{ item.price.toFixed(2) }}</span>
+                    <span class="product-price">{{ formatCurrency(item.price) }}</span>
                   </div>
                   <p class="product-description">{{ item.description }}</p>
                   <div class="product-footer">
@@ -746,7 +801,9 @@
             </span>
             <h3>No se encontraron platillos</h3>
             <p>{{ isCustomerMenu ? 'Prueba con otra búsqueda o categoría.' : 'Prueba otra búsqueda o agrega un platillo al menú.' }}</p>
-            @if (canManageMenu) {
+            @if (searchQuery || activeCategory !== 'Todos' || onlyAvailable) {
+              <button class="secondary-button" type="button" (click)="clearMenuFilters()">Limpiar filtros</button>
+            } @else if (canManageMenu) {
               <button class="secondary-button" type="button" (click)="openNewItem()">Agregar platillo</button>
             }
           </div>
