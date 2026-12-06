@@ -417,21 +417,6 @@ app-root {
   stroke-linejoin: round;
 }
 
-.notification-button {
-  position: relative;
-}
-
-.notification-dot {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 6px;
-  height: 6px;
-  border: 1.5px solid white;
-  border-radius: 50%;
-  background: #fb7958;
-}
-
 .topbar-divider {
   width: 1px;
   height: 22px;

@@ -59,12 +59,26 @@ export class Personal {
     this.mensaje.set('');
   }
 
+  protected async activar(mesero: Mesero): Promise<void> {
+    await this.cambiarEstado(mesero, true);
+  }
+
   protected async desactivar(mesero: Mesero): Promise<void> {
+    await this.cambiarEstado(mesero, false);
+  }
+
+  private async cambiarEstado(mesero: Mesero, activo: boolean): Promise<void> {
     try {
-      await this.personalService.desactivar(mesero.id);
+      if (activo) {
+        await this.personalService.activar(mesero.id);
+      } else {
+        await this.personalService.desactivar(mesero.id);
+      }
       this.error.set('');
-      this.mensaje.set(`${mesero.nombre} fue desactivado.`);
-      if (this.editandoId() === mesero.id) {
+      this.mensaje.set(
+        activo ? `${mesero.nombre} fue activado.` : `${mesero.nombre} fue desactivado.`,
+      );
+      if (!activo && this.editandoId() === mesero.id) {
         this.cancelarEdicion();
       }
     } catch (error) {

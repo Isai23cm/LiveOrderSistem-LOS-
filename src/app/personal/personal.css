@@ -241,6 +241,14 @@
 .staff-actions .deactivate-action {
   color: #ca5b53;
 }
+.staff-actions .activate-action {
+  color: #2c8760;
+  border-color: #bfe6d2;
+  background: #f2fbf6;
+}
+.staff-actions .activate-action:hover {
+  background: #e3f6ec;
+}
 .staff-actions button:disabled {
   color: #a5aab3;
   border-color: #eceef2;
@@ -268,4 +276,101 @@
   .staff-table {
     min-width: 500px;
   }
+}
+
+
+/* ---------- Modo oscuro ---------- */
+:host-context(.app-shell[data-theme="dark"]) {
+  color: #e1e8ef;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .personal-heading h1,
+:host-context(.app-shell[data-theme="dark"]) .personal-card-heading h2,
+:host-context(.app-shell[data-theme="dark"]) .staff-form-title h3,
+:host-context(.app-shell[data-theme="dark"]) .staff-person strong {
+  color: #e6ecf3;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .personal-heading p,
+:host-context(.app-shell[data-theme="dark"]) .personal-card-heading p,
+:host-context(.app-shell[data-theme="dark"]) .personal-count,
+:host-context(.app-shell[data-theme="dark"]) .team-total,
+:host-context(.app-shell[data-theme="dark"]) .staff-field,
+:host-context(.app-shell[data-theme="dark"]) .staff-person small,
+:host-context(.app-shell[data-theme="dark"]) .staff-empty,
+:host-context(.app-shell[data-theme="dark"]) .staff-cancel {
+  color: #96a4b4;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .personal-card {
+  border-color: #2b3948;
+  background: #17212c;
+  box-shadow: none;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .team-total {
+  border-color: #2f3f50;
+  background: #1b2835;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-form {
+  border-color: #2b3948;
+  background: #131c26;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-field input {
+  color-scheme: dark;
+  color: #e1e8ef;
+  border-color: #354454;
+  background: #1b2835;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-table th {
+  color: #a6b2c0;
+  border-color: #2b3948;
+  background: #1b2835;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-table td {
+  border-color: #243242;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-status {
+  color: #9cdbb8;
+  background: #1d382d;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-status.inactive {
+  color: #a2aebc;
+  background: #23303e;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-actions button {
+  color: #d5dee8;
+  border-color: #354454;
+  background: #1b2835;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-actions button:hover:not(:disabled) {
+  background: #253445;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-actions .deactivate-action {
+  color: #ff9e96;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-actions .activate-action {
+  color: #9cdbb8;
+  border-color: #355a46;
+  background: #1d382d;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-actions .activate-action:hover {
+  background: #254638;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .staff-actions button:disabled {
+  color: #677585;
+  border-color: #263342;
+  background: #151f29;
 }

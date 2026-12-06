@@ -86,14 +86,23 @@
               <td>
                 <div class="staff-actions">
                   <button type="button" (click)="editar(mesero)">Editar</button>
-                  <button
-                    class="deactivate-action"
-                    type="button"
-                    [disabled]="!mesero.activo"
-                    (click)="desactivar(mesero)"
-                  >
-                    Desactivar
-                  </button>
+                  @if (mesero.activo) {
+                    <button
+                      class="deactivate-action"
+                      type="button"
+                      (click)="desactivar(mesero)"
+                    >
+                      Desactivar
+                    </button>
+                  } @else {
+                    <button
+                      class="activate-action"
+                      type="button"
+                      (click)="activar(mesero)"
+                    >
+                      Activar
+                    </button>
+                  }
                 </div>
               </td>
             </tr>
