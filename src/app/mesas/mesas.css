@@ -1451,3 +1451,123 @@
   border-color: #9e533f;
   background: #36221e;
 }
+
+
+.app-shell[data-theme="dark"] .mesas-screen .header-stat strong,
+.app-shell[data-theme="dark"] .mesas-screen .section-title h3,
+.app-shell[data-theme="dark"] .mesas-screen .detail-empty h2,
+.app-shell[data-theme="dark"] .mesas-screen .order-top strong,
+.app-shell[data-theme="dark"] .mesas-screen .order-total strong,
+.app-shell[data-theme="dark"] .mesas-screen .reservation-current dd {
+  color: #e6ecf3;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .map-toolbar,
+.app-shell[data-theme="dark"] .mesas-screen .detail-section,
+.app-shell[data-theme="dark"] .mesas-screen .table-summary span + span,
+.app-shell[data-theme="dark"] .mesas-screen .order-total {
+  border-color: #2b3948;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .zone-filters button,
+.app-shell[data-theme="dark"] .mesas-screen .reservation-search,
+.app-shell[data-theme="dark"] .mesas-screen .field input,
+.app-shell[data-theme="dark"] .mesas-screen .field textarea,
+.app-shell[data-theme="dark"] .mesas-screen .waiter-row select {
+  color-scheme: dark;
+  color: #dce5ee;
+  border-color: #354454;
+  background: #1b2835;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .reservation-search input {
+  color: #e1e8ef;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .zone-filters button.selected {
+  color: #ffb19b;
+  border-color: #9e533f;
+  background: #36221e;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .map-viewport {
+  background: #111922;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .restaurant-map {
+  background:
+    linear-gradient(#1c2835 1px, transparent 1px),
+    linear-gradient(90deg, #1c2835 1px, transparent 1px), #111922;
+  background-size: 28px 28px;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .reference {
+  color: #8f9cad;
+  border-color: #344354;
+  background: #182330;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .bar-counter {
+  border-color: #5b4a36;
+  background: #2b231b;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .stool {
+  border-color: #6b563e;
+  background: #221c16;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .table-pin {
+  color: #e8eef5;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .table-pin > span {
+  color: #9fb0c3;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .table-disponible {
+  border-color: #2f6c51;
+  background: #162c23;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .table-ocupada {
+  border-color: #7d3f3c;
+  background: #2e1b1c;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .table-reservada {
+  border-color: #7d5b2b;
+  background: #2d2316;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .reservation-current {
+  border-color: #664c27;
+  background: #261f16;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .save-reservation {
+  color: #ffb19b;
+  border-color: #7e4637;
+  background: #2f1f1d;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .release-button {
+  color: #ff9e96;
+  border-color: #6b3736;
+  background: #2c1b1d;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .status-disponible {
+  color: #9cdbb8;
+  background: #1d382d;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .status-ocupada {
+  color: #ffaaa3;
+  background: #422629;
+}
+
+.app-shell[data-theme="dark"] .mesas-screen .status-reservada {
+  color: #f6c979;
+  background: #382b18;
+}

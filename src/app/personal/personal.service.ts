@@ -53,9 +53,17 @@ export class PersonalService {
     this.replaceFromResponse(id, rows);
   }
 
+  async activar(id: string): Promise<void> {
+    await this.setActivo(id, true);
+  }
+
   async desactivar(id: string): Promise<void> {
+    await this.setActivo(id, false);
+  }
+
+  private async setActivo(id: string, activo: boolean): Promise<void> {
     const rows = await firstValueFrom(
-      this.rest.update<PersonalRow>('personal', { id }, { activo: false }),
+      this.rest.update<PersonalRow>('personal', { id }, { activo }),
     );
     this.replaceFromResponse(id, rows);
   }

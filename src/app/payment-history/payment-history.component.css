@@ -315,3 +315,86 @@ tbody tr:hover {
     padding: 16px;
   }
 }
+
+
+/* ---------- Modo oscuro ---------- */
+:host-context(.app-shell[data-theme="dark"]) .page-title,
+:host-context(.app-shell[data-theme="dark"]) .kpi__value,
+:host-context(.app-shell[data-theme="dark"]) .card__title,
+:host-context(.app-shell[data-theme="dark"]) tbody td {
+  color: #e6ecf3;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .filter label,
+:host-context(.app-shell[data-theme="dark"]) .kpi__label,
+:host-context(.app-shell[data-theme="dark"]) .table-footer,
+:host-context(.app-shell[data-theme="dark"]) .empty-state {
+  color: #96a4b4;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .control {
+  color-scheme: dark;
+  color: #e1e8ef;
+  border-color: #354454;
+  background: #1b2835;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .control::placeholder {
+  color: #7d8b9b;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .control:focus {
+  outline: none;
+  border-color: #d2876d;
+  box-shadow: 0 0 0 3px #8e503c40;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .kpi,
+:host-context(.app-shell[data-theme="dark"]) .card {
+  border-color: #2b3948;
+  background: #17212c;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .kpi--refund .kpi__value {
+  color: #ff8e86;
+}
+
+:host-context(.app-shell[data-theme="dark"]) thead th {
+  color: #a6b2c0;
+  border-color: #2b3948;
+  background: #1b2835;
+}
+
+:host-context(.app-shell[data-theme="dark"]) tbody td {
+  border-color: #243242;
+}
+
+:host-context(.app-shell[data-theme="dark"]) tbody tr:hover {
+  background: #1d2a38;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .status--ok {
+  color: #9cdbb8;
+  background: #1d382d;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .status--refund {
+  color: #ffaaa3;
+  background: #422629;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .pager button {
+  color: #d5dee8;
+  border-color: #354454;
+  background: #1b2835;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .pager button:hover:not(:disabled) {
+  background: #253445;
+}
+
+:host-context(.app-shell[data-theme="dark"]) .pager button.pager__current {
+  color: #ffad96;
+  border-color: #e17a5d;
+  background: #352320;
+}

@@ -87,5 +87,24 @@ describe('PersonalService', () => {
     ]);
     await deactivate;
     expect(service.meseros()[0].activo).toBe(false);
+
+    const activate = service.activar('personal-id');
+    const activateRequest = http.expectOne(
+      (request) =>
+        request.url === 'https://example.supabase.co/rest/v1/personal' &&
+        request.params.get('id') === 'eq.personal-id',
+    );
+    expect(activateRequest.request.body).toEqual({ activo: true });
+    activateRequest.flush([
+      {
+        id: 'personal-id',
+        nombre: 'Elena Díaz',
+        rol: 'mesero',
+        avatar_url: null,
+        activo: true,
+      },
+    ]);
+    await activate;
+    expect(service.meseros()[0].activo).toBe(true);
   });
 });
